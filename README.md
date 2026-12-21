@@ -93,4 +93,4 @@ Run it behind HTTPS in production so login cookies are marked secure.
 - `test/` API, auth, sync and lyrics-parser tests
 
 ## Not built yet
-NDI output, side-by-side translations, chords / lead sheets, CCLI reporting.
+NDI output, chords / lead sheets, CCLI reporting.
