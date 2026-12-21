@@ -22,6 +22,11 @@
   .ref{line-height:1.2}
   .media{position:absolute;inset:0;display:none;background:#000}
   .media img,.media video{width:100%;height:100%;display:block}
+  #cd{position:absolute;display:none;color:#fff;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.7);z-index:5;pointer-events:none;text-align:center}
+  #cd.corner{top:3%;right:2.5%;font-size:6.2cqh;background:rgba(0,0,0,.45);padding:.25em .6em;border-radius:.4em;backdrop-filter:blur(6px)}
+  #cd.center{left:0;right:0;top:50%;transform:translateY(-50%);font-size:24cqh;line-height:1}
+  #cd small{display:block;font-size:.2em;font-weight:600;opacity:.85;letter-spacing:.04em;margin-bottom:.15em}
+  #frame{container-type:size}
   #hint{position:fixed;bottom:12px;left:0;right:0;text-align:center;color:#d1d5db;font:14px system-ui;cursor:pointer;display:none;text-shadow:0 1px 3px #000}
 </style>
 </head>
@@ -29,8 +34,9 @@
 <div id="stage"><div id="frame">
   <div class="layer" id="a"><div class="box"><div class="txt"></div><div class="ref"></div></div><div class="media"></div></div>
   <div class="layer" id="b"><div class="box"><div class="txt"></div><div class="ref"></div></div><div class="media"></div></div>
+  <div id="cd"></div>
 </div>
-<div id="mon"><div class="top"><span id="mclock"></span><span id="mlabel"></span></div><div class="now"><div class="tag">Now</div><div class="t" id="mnow"></div></div><div class="nxt"><div class="tag">Next</div><div class="t" id="mnext"></div></div></div>
+<div id="mon"><div class="top"><span id="mclock"></span><span id="mcd" style="font-weight:700;opacity:1"></span><span id="mlabel"></span></div><div class="now"><div class="tag">Now</div><div class="t" id="mnow"></div></div><div class="nxt"><div class="tag">Next</div><div class="t" id="mnext"></div></div></div>
 </div>
 <div id="hint">Click for full screen</div>
 <link rel="stylesheet" id="fontcss" href="/fonts.css">

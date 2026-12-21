@@ -49,6 +49,16 @@ slides and announcements, with a live operator view and a separate projector out
 - Settings changes reach open output pages immediately and are remembered for offline use.
 - **Video backgrounds**: themes can use a looping, muted MP4/WebM behind the text, with a darken slider.
 
+## Added in phase 5
+
+- **Looping items**: click a slide and the item advances by itself (seconds per slide are adjustable) until you move on. Announcement and looping slides can have a "show from / until" date; slides outside their dates are skipped.
+- **Countdown**: a corner overlay on every output while a looping or announcements item is live, or a large centered **Countdown** item. Count down to a time (weekly on chosen days, or a one-off date) or for a set length. At zero it jumps to the **Welcome** item (music fades out), or stays put if you prefer. Note: the operator's browser tab runs the timers, so keep it open during the service.
+- **Welcome**: hotkey `W` jumps there any time.
+- **Search anywhere** (`/` or `Ctrl+K`): slides in the service (Enter goes live), items, songs (Enter adds), media, and typed scripture references (Enter adds the passage).
+- **Customizable hotkeys** (keyboard button in the top bar); `1`-`9` jump to that item.
+- **Undo / redo of edits** (`Ctrl+Z` / `Ctrl+Shift+Z`), separate from "Back" (`U`) which returns to the previously live slide.
+- Text now shrinks to fit a long single word instead of breaking it mid-word.
+
 ## Run it
 Requires Node 22.5+ (uses the built-in SQLite).
 

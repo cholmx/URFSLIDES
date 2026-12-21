@@ -16,6 +16,7 @@ export const GROUP_TYPES = {
   looping:       { label: 'Looping',       color: '#5ac8fa' },
   announcements: { label: 'Announcements', color: '#ff9f0a' },
   welcome:       { label: 'Welcome',       color: '#ff375f' },
+  countdown:     { label: 'Countdown',     color: '#30d158' },
 };
 
 export const kindColor = (kind) => (SECTION_KINDS[kind] || {}).color || 'transparent';
@@ -116,16 +117,21 @@ export function flattenService(groups) {
 export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) {
   const h = box.clientHeight - reserve, w = box.clientWidth;
   if (!h || !w) return 0;
+  const prevWrap = textEl.style.overflowWrap;
+  textEl.style.overflowWrap = 'normal'; // so a long word shrinks the text instead of breaking mid-word
+  const fits = () => textEl.scrollHeight <= h && textEl.scrollWidth <= w;
   let lo = min, hi = Math.min(max, h);
   textEl.style.fontSize = hi + 'px';
-  if (textEl.scrollHeight <= h && textEl.scrollWidth <= w) return hi;
-  while (hi - lo > 1) {
-    const mid = (lo + hi) >> 1;
-    textEl.style.fontSize = mid + 'px';
-    if (textEl.scrollHeight <= h && textEl.scrollWidth <= w) lo = mid; else hi = mid;
+  if (!fits()) {
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      textEl.style.fontSize = mid + 'px';
+      if (fits()) lo = mid; else hi = mid;
+    }
+    hi = lo; textEl.style.fontSize = lo + 'px';
   }
-  textEl.style.fontSize = lo + 'px';
-  return lo;
+  textEl.style.overflowWrap = prevWrap; // a word still too wide at the minimum size may break
+  return hi;
 }
 
 // ---------- themes ----------
@@ -272,3 +278,41 @@ function splitLong(text, max) {
 }
 
 export const KIND_BADGE = { verse: null, prechorus: 'P', chorus: 'C', bridge: 'B', intro: 'I', ending: 'E', tag: 'T' };
+
+// ---------- countdown & scheduling ----------
+const pad = (n) => String(n).padStart(2, '0');
+export const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+/** A slide with a start and/or end date only plays inside that window (inclusive, local dates). */
+export const slideActive = (s, today = dateKey()) => !((s.from && today < s.from) || (s.to && today > s.to));
+export function slideWindowLabel(s, today = dateKey()) {
+  if (s.from && today < s.from) return 'Starts ' + s.from;
+  if (s.to && today > s.to) return 'Ended ' + s.to;
+  return s.from || s.to ? (s.from || '…') + ' → ' + (s.to || '…') : '';
+}
+/**
+ * Milliseconds since epoch of the moment a countdown reaches zero, or null when there isn't one
+ * (a one-off date that has already passed). "duration" counts from `now`; "time" targets the next
+ * occurrence of HH:MM — on the chosen weekdays when weekly, otherwise on a given date.
+ */
+export function countdownTarget(cd, now = Date.now()) {
+  if (!cd) return null;
+  if (cd.mode === 'duration') return now + ((cd.minutes || 0) * 60 + (cd.seconds || 0)) * 1000;
+  const [hh, mm] = String(cd.time || '10:00').split(':').map(Number);
+  const base = new Date(now);
+  if (!cd.weekly) {
+    if (!cd.date) return null;
+    const [y, m, d] = cd.date.split('-').map(Number);
+    const t = new Date(y, m - 1, d, hh, mm, 0, 0).getTime();
+    return t > now ? t : null;
+  }
+  const days = cd.days && cd.days.length ? cd.days : [0];
+  for (let i = 0; i < 8; i++) {
+    const c = new Date(base.getFullYear(), base.getMonth(), base.getDate() + i, hh, mm, 0, 0);
+    if (days.includes(c.getDay()) && c.getTime() > now) return c.getTime();
+  }
+  return null;
+}
+export function fmtCountdown(ms) {
+  const t = Math.max(0, Math.ceil(ms / 1000)); const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+  return h ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+}

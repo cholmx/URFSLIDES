@@ -1,4 +1,4 @@
-import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const root = document.getElementById('app');
 const clientId = uid();
@@ -8,7 +8,7 @@ const S = {
   user: null, church: { name: 'My Church', defaultTheme: 'preset:midnight' }, outputs: [], songs: [], services: [], themes: [], fonts: [], media: [], translations: [], mix: { music: 1, video: 1 }, music: null, lastFadeOut: 3, videoPaused: false, prep: null, bibleAbbr: localStorage.getItem('wp_pref_bible') || 'WEB',
   svc: null, view: 'home', itemId: null, songQuery: '',
   live: { groupId: null, slideId: null, mode: 'slide' }, frozen: false, history: [], n: 0,
-  wsOpen: false, online: true, saveState: 'saved', conflict: null, thumb: 220, lastSeen: 0,
+  cd: null, loopTimer: null, undo: [], redo: [], snap: null, snapAt: 0, wsOpen: false, online: true, saveState: 'saved', conflict: null, thumb: 220, lastSeen: 0,
 };
 
 
@@ -23,6 +23,7 @@ const P = {
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 8h6"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" class="s"/>', pause: '<path d="M8 5v14M16 5v14"/>', restart: '<path d="M4 12a8 8 0 1 1 2.5 5.8"/><path d="M4 18v-5h5"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', speaker: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/>',
+  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>',
   warn: '<path d="M12 4l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
 };
 const GLYPH = { '▮': 'pause',  '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
@@ -174,6 +175,8 @@ function renderMain() {
       h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('scripture', 'Scripture'), tab('media', 'Media'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
+      h('button', { class: 'btn small', title: 'Search (/ or Ctrl+K)', onclick: openSearch }, icon('search'), 'Search'),
+      h('button', { class: 'btn small', title: 'Keyboard shortcuts', onclick: showKeys }, icon('keyboard')),
       h('button', { class: 'btn small', onclick: showOutputs }, icon('display'), 'Output'),
       S.user.isAdmin && h('button', { class: 'btn small', onclick: showTeam }, icon('users'), 'Team'),
       h('button', { class: 'btn small', text: S.user.name, onclick: showAccount })),
@@ -211,6 +214,8 @@ function renderSide() {
       h('button', { class: 'icon', title: 'Add item', text: '＋', onclick: addItemDialog }),
       h('button', { class: 'icon', title: 'Rename service', text: '✎', onclick: renameService }),
       h('button', { class: 'icon', title: 'Service theme', onclick: () => pickTheme(null) }, icon('palette')),
+      h('button', { class: 'icon', title: 'Undo edit (Ctrl+Z)', text: '↶', onclick: () => undoEdit(1) }),
+      h('button', { class: 'icon', title: 'Redo (Ctrl+Shift+Z)', text: '↷', onclick: () => undoEdit(-1) }),
       h('button', { class: 'icon', title: 'Version history', text: '↺', onclick: showHistory }))));
   const list = h('div', { class: 'items' });
   if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
@@ -303,6 +308,8 @@ function renderItem() {
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
       h('span', { class: 'sub', text: t.label }),
       g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Update from song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) }),
+      g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'),
+      ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => scriptureDialog(g) }, icon('book'), 'Scripture'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => addMediaSlides(g) }, icon('image'), 'Media'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides'),
@@ -326,6 +333,8 @@ function slideCard(g, s, i) {
     h('div', { class: 'thumb' },
       s.media ? mediaThumb(s.media) : h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text }), h('div', { class: 'ref', text: s.ref || '' })),
       badge && h('span', { class: 'bdg', style: `color:${isSong ? color : '#fff'}`, text: badge })));
+  const win = ['looping', 'announcements'].includes(g.type) ? slideWindowLabel(s) : '';
+  if (win) { card.querySelector('.thumb').append(h('span', { class: 'win', text: win })); if (!slideActive(s)) card.classList.add('inactive'); }
   if (S.live.slideId === s.id && S.live.mode !== undefined) card.classList.toggle('live', true);
   const th = card.querySelector('.thumb'); th._slide = s;
   if (s.media) th.style.background = '#000'; else applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g));
@@ -436,11 +445,13 @@ async function openService(id, { quiet } = {}) {
     S.saveState = 'offline'; S.dirty = true; retrySave();
   }
   cache.set('open_service', id); setTimeout(prepareService, 300);
+  S.undo = []; S.redo = []; S.snap = snapNow();
   S.itemId = S.svc.groups[0] ? S.svc.groups[0].id : null;
   if (S.view === 'item' && !S.itemId) S.view = 'home';
 }
 
 function touch() { // mark edited -> autosave
+  recordUndo();
   S.saveState = 'unsaved'; S.dirty = true; updateStatus();
   cache.set('pending_' + S.svc.id, { title: S.svc.title, date: S.svc.date, groups: S.svc.groups, theme: S.svc.theme || '', baseVersion: S.svc.version });
   clearTimeout(touch.t); touch.t = setTimeout(retrySave, 600);
@@ -522,10 +533,12 @@ async function addItemDialog() {
     e.target.closest('dialog').close();
     const t = GROUP_TYPES[type];
     const g = { id: uid(), type, title: t.label, notes: '', slides: [{ id: uid(), kind: '', label: '', text: type === 'welcome' ? 'Welcome' : '' }] };
-    S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type !== 'welcome') editSlide(g, g.slides[0]);
+    if (type === 'looping') g.loop = { on: true, seconds: 8 };
+    if (type === 'countdown') g.countdown = { mode: 'time', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: 'Service starts in', zero: 'welcome' };
+    S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type !== 'welcome' && type !== 'countdown') editSlide(g, g.slides[0]);
   } }, h('span', { class: 'gdot', style: `background:${GROUP_TYPES[type].color}` }), h('span', {}, h('b', { text: GROUP_TYPES[type].label }), h('div', { class: 'sub', text: intro })));
   modal('Add item', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' },
-    h('div', { class: 'choices' }, choice('sermon', 'Scripture, quotes, points'), choice('looping', 'Loops on click'), choice('announcements', 'Announcement slides'), choice('welcome', 'Welcome screen')),
+    h('div', { class: 'choices' }, choice('sermon', 'Scripture, quotes, points'), choice('looping', 'Loops on click'), choice('announcements', 'Announcement slides'), choice('countdown', 'Big countdown in the middle'), choice('welcome', 'Welcome screen')),
     h('div', { class: 'sub', text: 'Or add a song from your library:' }), q, pick), [{ label: 'Close', value: null }]);
 }
 
@@ -551,6 +564,11 @@ async function editSlide(g, s) {
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label', label)),
       h('label', { class: 'f' }, 'Text', text), g.type !== 'song' && h('label', { class: 'f' }, 'Reference line (optional)', ref));
     apply = () => { Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: text.value, ref: g.type === 'song' ? '' : ref.value.trim() }); };
+  }
+  if (['looping', 'announcements'].includes(g.type)) {
+    const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
+    body.append(h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Show from (optional)', from), h('label', { class: 'f' }, 'Show until (optional)', to)), h('div', { class: 'sub', text: 'Outside these dates the slide is skipped automatically.' }));
+    const inner = apply; apply = () => { inner(); slide.from = from.value; slide.to = to.value; };
   }
   const r = await modal(isNew ? 'Add slide' : 'Edit slide', body, [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', value: true }]);
   if (!r) return;
@@ -756,12 +774,12 @@ function goLive(groupId, slideId, { noHistory } = {}) {
   if (!noHistory && prev && prev !== slideId) { S.history.push({ groupId: S.live.groupId, slideId: prev }); if (S.history.length > 50) S.history.shift(); }
   const prevGroup = S.live.groupId;
   S.live = { groupId, slideId, mode: 'slide' };
-  S.videoPaused = false; syncMusicForGroup(prevGroup, groupId);
+  S.videoPaused = false; syncMusicForGroup(prevGroup, groupId); startAutomation(prevGroup, groupId);
   publish(); refreshLive();
 }
 function step(d) {
   if (!S.svc) return;
-  const flat = flattenService(S.svc.groups); if (!flat.length) return;
+  const flat = flattenService(S.svc.groups).filter((x) => x.slide.id === S.live.slideId || !['looping', 'announcements'].includes(x.group.type) || slideActive(x.slide)); if (!flat.length) return;
   let i = flat.findIndex((x) => x.slide.id === S.live.slideId);
   i = i < 0 ? (d > 0 ? 0 : flat.length - 1) : Math.max(0, Math.min(flat.length - 1, i + d));
   const t = flat[i];
@@ -778,11 +796,12 @@ function payload() {
     slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', media: cur.slide.media || null } : null,
     next: nxt ? { text: nxt.slide.text || (nxt.slide.media ? (nxt.slide.media.name || 'Media') : '') } : null,
     music: S.music ? { file: S.music.file, name: S.music.name || '', volume: S.music.volume, fadeIn: S.music.fadeIn, fadeOut: S.music.fadeOut } : null, musicFadeOut: S.lastFadeOut, mix: S.mix,
+    cd: S.cd ? { remaining: Math.max(0, S.cd.target - Date.now()), style: S.cd.style, label: S.cd.label } : null,
     ref: S.svc && cur ? { serviceId: S.svc.id, groupId: cur.group.id, slideId: cur.slide.id } : null };
 }
-function publish({ force } = {}) {
+function publish({ force, refresh } = {}) {
   if (S.frozen && !force) return;
-  const p = payload();
+  const p = payload(); if (refresh) p.refresh = true;
   cache.set('last_live', p);
   if (bc) bc.postMessage(p);
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: 'live', payload: p }));
@@ -820,18 +839,60 @@ function refreshLive() {
   document.querySelectorAll('.item[data-id]').forEach((el) => el.classList.toggle('liveitem', el.dataset.id === S.live.groupId && S.live.mode === 'slide'));
 }
 
+// ---------- keyboard: customizable shortcuts ----------
+const ACTIONS = [
+  ['next', 'Next slide', ['ArrowRight', 'ArrowDown', 'Space', 'PageDown'], () => step(1)],
+  ['prev', 'Previous slide', ['ArrowLeft', 'ArrowUp', 'PageUp'], () => step(-1)],
+  ['blank', 'Blank the screen', ['b'], () => toggleMode('blank')],
+  ['logo', 'Show the logo', ['l'], () => toggleMode('logo')],
+  ['freeze', 'Freeze / unfreeze output', ['f'], toggleFreeze],
+  ['back', 'Back to the previous live slide', ['u'], undoLive],
+  ['welcome', 'Jump to the Welcome screen', ['w'], () => goWelcome()],
+  ['music', 'Start / stop background music', ['m'], toggleMusic],
+  ['search', 'Search everything', ['/', 'ctrl+k'], () => openSearch()],
+];
+const keyMap = () => { const saved = cache.get('keys') || {}; return Object.fromEntries(ACTIONS.map(([id, , def]) => [id, Array.isArray(saved[id]) ? saved[id] : def])); };
+function keyName(e) {
+  let k = e.key === ' ' ? 'Space' : e.key; if (k.length === 1) k = k.toLowerCase();
+  if (['Control', 'Shift', 'Alt', 'Meta'].includes(k)) return '';
+  return ((e.ctrlKey || e.metaKey) ? 'ctrl+' : '') + (e.altKey ? 'alt+' : '') + k;
+}
+const prettyKey = (k) => k.replace('ctrl+', 'Ctrl+').replace('alt+', 'Alt+').replace('ArrowRight', '→').replace('ArrowLeft', '←').replace('ArrowUp', '↑').replace('ArrowDown', '↓').replace(/(^|\+)([a-z])$/, (m, a, c) => a + c.toUpperCase());
+let capturing = false;
 document.addEventListener('keydown', (e) => {
-  if (!S.user || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!S.user || capturing) return;
+  const name = keyName(e); if (!name) return;
   const tag = (e.target.tagName || '').toLowerCase();
-  if (['input', 'textarea', 'select'].includes(tag) || document.querySelector('dialog[open]')) return;
-  const k = e.key;
-  if (['ArrowRight', 'ArrowDown', ' ', 'PageDown'].includes(k)) { e.preventDefault(); step(1); }
-  else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(k)) { e.preventDefault(); step(-1); }
-  else if (k === 'b' || k === 'B') toggleMode('blank');
-  else if (k === 'l' || k === 'L') toggleMode('logo');
-  else if (k === 'f' || k === 'F') toggleFreeze();
-  else if (k === 'u' || k === 'U') undoLive();
+  const typing = ['input', 'textarea', 'select'].includes(tag) || e.target.isContentEditable;
+  const km = keyMap();
+  if (name === 'ctrl+z' || name === 'ctrl+y') { if (typing || document.querySelector('dialog[open]')) return; e.preventDefault(); undoEdit(name === 'ctrl+y' || e.shiftKey ? -1 : 1); return; }
+  if (km.search.includes(name) && (!typing || name.includes('ctrl+')) && !document.querySelector('dialog[open]')) { e.preventDefault(); openSearch(); return; }
+  if (typing || document.querySelector('dialog[open]') || (name.includes('ctrl+') && !Object.values(km).some((l) => l.includes(name)))) return;
+  if (/^[1-9]$/.test(name) && S.svc) { const g = S.svc.groups[Number(name) - 1]; if (g && g.slides[0]) { e.preventDefault(); goLive(g.id, g.slides[0].id); if (S.view === 'item') { S.itemId = g.id; renderSide(); renderCenter(); } } return; }
+  for (const [id, , , run] of ACTIONS) if (km[id].includes(name)) { e.preventDefault(); run(); return; }
 });
+
+function showKeys() {
+  const draw = () => {
+    const km = keyMap();
+    return h('div', { class: 'keys' }, ACTIONS.map(([id, label, def]) => {
+      const row = h('div', { class: 'krow' }, h('span', { class: 'kl', text: label }),
+        h('span', { class: 'kk' }, km[id].length ? km[id].map((k) => h('kbd', { text: prettyKey(k) })) : h('span', { class: 'sub', text: 'none' })),
+        h('button', { class: 'btn small', text: 'Change', onclick: async (e) => {
+          const btn = e.target; btn.textContent = 'Press a key…'; capturing = true;
+          const k = await new Promise((res) => { const f = (ev) => { const n = keyName(ev); if (!n) return; ev.preventDefault(); ev.stopPropagation(); window.removeEventListener('keydown', f, true); res(ev.key === 'Escape' ? null : n); }; window.addEventListener('keydown', f, true); });
+          setTimeout(() => { capturing = false; }, 50);
+          if (k) { const saved = keyMap(); for (const a of Object.keys(saved)) saved[a] = saved[a].filter((x) => x !== k); saved[id] = [k]; cache.set('keys', saved); }
+          wrap.replaceChildren(draw());
+        } }),
+        h('button', { class: 'btn small', text: 'Reset', disabled: JSON.stringify(km[id]) === JSON.stringify(def), onclick: () => { const saved = keyMap(); saved[id] = def; cache.set('keys', saved); wrap.replaceChildren(draw()); } }));
+      return row;
+    }), h('div', { class: 'sub', style: 'margin-top:10px', text: 'Also: 1–9 jump to that item in the service · Ctrl+Z / Ctrl+Shift+Z undo / redo your edits · Esc closes dialogs.' }));
+  };
+  const wrap = h('div', {}, draw());
+  modal('Keyboard shortcuts', wrap, [{ label: 'Done', cls: 'primary', value: null }]);
+}
+
 
 // ---------- websocket ----------
 let wsDelay = 1000;
@@ -852,6 +913,7 @@ async function adoptLive(p) { // another operator (or this one before a reload) 
   S.music = p.music ? { ...p.music, auto: true } : null; if (p.mix) S.mix = p.mix; if (p.musicFadeOut != null) S.lastFadeOut = p.musicFadeOut;
   if (p.ref && (!S.svc || S.svc.id !== p.ref.serviceId) && S.services.some((s) => s.id === p.ref.serviceId) && !S.dirty) { await openService(p.ref.serviceId); renderMain(); }
   S.live = { groupId: p.ref ? p.ref.groupId : null, slideId: p.ref ? p.ref.slideId : null, mode: p.mode || 'slide' };
+  S.cd = p.cd && p.ref ? { groupId: p.ref.groupId, target: Date.now() + p.cd.remaining, style: p.cd.style, label: p.cd.label, zero: (groupById(p.ref.groupId) || {}).countdown ? groupById(p.ref.groupId).countdown.zero : 'welcome' } : null;
   if (p.ref && S.view === 'item' && groupById(p.ref.groupId) && S.itemId !== p.ref.groupId) { S.itemId = p.ref.groupId; renderSide(); renderCenter(); }
   refreshLive();
 }
@@ -1115,6 +1177,161 @@ function renderPrep() {
   const el = document.getElementById('prep'); if (!el) return;
   const p = S.prep; el.textContent = !p ? '' : p.done < p.total ? `Saving media for offline… ${p.done}/${p.total}` : p.fail ? `${p.fail} media file${p.fail > 1 ? 's' : ''} not saved offline` : 'Media saved for offline';
 }
+
+// ================= Phase 5: looping, countdown, welcome, search, undo =================
+function startAutomation(prevGroupId, groupId) {
+  const g = groupById(groupId);
+  clearInterval(S.loopTimer); S.loopTimer = null;
+  if (g && g.type === 'looping' && g.loop && g.loop.on && g.slides.length > 1) S.loopTimer = setInterval(loopAdvance, g.loop.seconds * 1000);
+  if (g && g.countdown && ['looping', 'announcements', 'countdown'].includes(g.type)) {
+    if (!S.cd || S.cd.groupId !== groupId || prevGroupId !== groupId) { // a fresh entry (re)starts it; moving between slides of the same item doesn't
+      const t = countdownTarget(g.countdown);
+      S.cd = t ? { groupId, target: t, style: g.type === 'countdown' ? 'center' : 'corner', label: g.countdown.label || '', zero: g.countdown.zero } : null;
+    }
+  } else S.cd = null;
+}
+function loopAdvance() {
+  if (S.frozen || S.live.mode !== 'slide') return;
+  const g = groupById(S.live.groupId); if (!g) return;
+  const act = g.slides.filter((s) => slideActive(s)); if (act.length < 2) return;
+  const i = act.findIndex((s) => s.id === S.live.slideId);
+  S.live.slideId = act[(i + 1) % act.length].id;
+  publish(); refreshLive();
+}
+function goWelcome(quiet) {
+  const w = S.svc && S.svc.groups.find((g) => g.type === 'welcome' && g.slides[0]);
+  if (S.frozen) return toast('Output is frozen');
+  if (w) { goLive(w.id, w.slides[0].id); if (S.view === 'item') { S.itemId = w.id; renderSide(); renderCenter(); } }
+  else { S.cd = null; clearInterval(S.loopTimer); S.live.mode = 'logo'; publish(); refreshLive(); if (!quiet) toast('No Welcome item in this service — showing the logo'); }
+}
+function updateLiveCd() {
+  const scr = document.getElementById('livescreen'); if (!scr) return;
+  let el = document.getElementById('livecd');
+  if (!S.cd || S.live.mode !== 'slide') { if (el) el.remove(); return; }
+  if (!el) { el = h('span', { class: 'livecd', id: 'livecd' }); scr.append(el); }
+  el.textContent = fmtCountdown(S.cd.target - Date.now());
+}
+setInterval(() => {
+  updateLiveCd();
+  if (S.cd && Date.now() >= S.cd.target) {
+    const cd = S.cd; S.cd = null;
+    if (cd.zero === 'stay') publish(); else { goWelcome(true); toast('Countdown finished — Welcome screen'); }
+  }
+}, 500);
+setInterval(() => { if (S.cd && S.live.mode === 'slide' && !S.frozen) publish({ refresh: true }); }, 10000); // keep reconnecting outputs accurate
+
+const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+function cdSummary(c) {
+  if (c.mode === 'duration') return `${c.minutes}:${String(c.seconds).padStart(2, '0')}`;
+  return c.weekly ? `${c.days.map((d) => DAYS[d]).join('/')} ${c.time}` : `${c.date || 'date?'} ${c.time}`;
+}
+async function loopDialog(g) {
+  const on = h('input', { type: 'checkbox', checked: !g.loop || g.loop.on }), sec = h('input', { type: 'number', min: 2, max: 120, value: g.loop ? g.loop.seconds : 8, style: 'width:90px' });
+  const r = await modal('Loop — ' + (g.title || 'Looping'), h('div', { class: 'scrip' }, h('label', { class: 'chk' }, on, ' Advance automatically when this item goes live'), h('label', { class: 'f' }, 'Seconds per slide', sec), h('div', { class: 'sub', text: 'Starts when you click a slide here and keeps looping until you move to another item. Slides outside their date range are skipped.' })), [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', value: true }]);
+  if (!r) return;
+  g.loop = { on: on.checked, seconds: Math.min(120, Math.max(2, Number(sec.value) || 8)) };
+  touch(); renderCenter();
+  if (S.live.groupId === g.id) startAutomation(g.id, g.id);
+}
+async function countdownDialog(g) {
+  const c = { mode: 'time', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: g.type === 'countdown' ? 'Service starts in' : '', zero: 'welcome', ...(g.countdown || {}) };
+  const mode = h('select', {}, h('option', { value: 'time', text: 'Count down to a time', selected: c.mode === 'time' }), h('option', { value: 'duration', text: 'Count down a set length of time', selected: c.mode === 'duration' }));
+  const time = h('input', { type: 'time', value: c.time }), date = h('input', { type: 'date', value: c.date });
+  const weekly = h('input', { type: 'checkbox', checked: c.weekly });
+  const days = DAYS.map((d, i) => { const b = h('button', { type: 'button', class: 'btn small' + (c.days.includes(i) ? ' primary' : ''), text: d, onclick: () => { c.days = c.days.includes(i) ? c.days.filter((x) => x !== i) : [...c.days, i]; if (!c.days.length) c.days = [i]; days.forEach((x, j) => x.classList.toggle('primary', c.days.includes(j))); } }); return b; });
+  const mins = h('input', { type: 'number', min: 0, max: 600, value: c.minutes, style: 'width:90px' }), secs = h('input', { type: 'number', min: 0, max: 59, value: c.seconds, style: 'width:90px' });
+  const label = h('input', { type: 'text', value: c.label, placeholder: 'e.g. Service starts in', maxlength: 60 });
+  const zero = h('select', {}, h('option', { value: 'welcome', text: 'Go to the Welcome screen', selected: c.zero !== 'stay' }), h('option', { value: 'stay', text: 'Stay on this slide', selected: c.zero === 'stay' }));
+  const rowTime = h('div', { class: 'scrip' }, h('label', { class: 'f' }, 'Time of day', time), h('label', { class: 'chk' }, weekly, ' Repeats every week'), h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, days), h('label', { class: 'f' }, 'Date (when not weekly)', date));
+  const rowDur = h('div', { class: 'row' }, h('label', { class: 'f' }, 'Minutes', mins), h('label', { class: 'f' }, 'Seconds', secs));
+  const sync = () => { rowTime.style.display = mode.value === 'time' ? '' : 'none'; rowDur.style.display = mode.value === 'duration' ? '' : 'none'; days.forEach((b) => { b.style.display = weekly.checked ? '' : 'none'; }); date.parentElement.style.display = weekly.checked ? 'none' : ''; };
+  mode.onchange = weekly.onchange = sync;
+  const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: g.type === 'countdown' ? 'Shown large in the middle of every output.' : 'Shown in the top-right corner of every output while this item is live.' }), h('label', { class: 'f' }, 'Type', mode), rowTime, rowDur, h('label', { class: 'f' }, 'Label (optional)', label), h('label', { class: 'f' }, 'At zero', zero));
+  sync();
+  const r = await modal('Countdown — ' + (g.title || ''), body, [{ label: 'Cancel', value: null }, ...(g.countdown && g.type !== 'countdown' ? [{ label: 'Remove', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => { if (mode.value === 'time' && !weekly.checked && !date.value) { toast('Pick a date, or turn on weekly.'); return false; } return true; } }]);
+  if (!r) return;
+  if (r === 'rm') delete g.countdown; else g.countdown = { mode: mode.value, time: time.value || '10:00', weekly: weekly.checked, days: c.days, date: date.value, minutes: Number(mins.value) || 0, seconds: Number(secs.value) || 0, label: label.value.trim(), zero: zero.value };
+  touch(); renderCenter();
+  if (S.live.groupId === g.id) { startAutomation(null, g.id); publish(); }
+}
+
+// ---- undo / redo of edits ----
+const snapNow = () => JSON.stringify({ title: S.svc.title, date: S.svc.date, theme: S.svc.theme || '', groups: S.svc.groups });
+function recordUndo() {
+  if (!S.svc || S.restoring) return;
+  const cur = snapNow();
+  if (S.snap && S.snap !== cur) {
+    if (Date.now() - S.snapAt > 1200) { S.undo.push(S.snap); if (S.undo.length > 60) S.undo.shift(); S.snapAt = Date.now(); }
+    S.redo = [];
+  }
+  S.snap = cur;
+}
+function undoEdit(dir) {
+  if (!S.svc) return;
+  const from = dir > 0 ? S.undo : S.redo, to = dir > 0 ? S.redo : S.undo;
+  const prev = from.pop(); if (!prev) return toast(dir > 0 ? 'Nothing to undo' : 'Nothing to redo');
+  to.push(snapNow());
+  const d = JSON.parse(prev); S.restoring = true;
+  Object.assign(S.svc, { title: d.title, date: d.date, theme: d.theme, groups: d.groups });
+  touch(); S.restoring = false; S.snap = prev; S.snapAt = 0; S.snap = snapNow();
+  if (!groupById(S.itemId)) S.itemId = S.svc.groups[0] ? S.svc.groups[0].id : null;
+  renderSide(); renderCenter(); refreshLive(); toast(dir > 0 ? 'Undone' : 'Redone');
+}
+
+// ---- search anywhere ----
+function openSearch() {
+  if (document.getElementById('searchdlg')) return;
+  const input = h('input', { type: 'search', placeholder: 'Search slides, items, songs, or type a scripture (John 3:16)…', autocomplete: 'off' });
+  const list = h('div', { class: 'sres' });
+  const dlg = h('dialog', { id: 'searchdlg', class: 'searchdlg' }, input, list, h('div', { class: 'sub shint', text: '↑↓ choose · Enter open · Esc close' }));
+  let results = [], sel = 0, seq = 0, scr = null;
+  const close = () => { dlg.close(); dlg.remove(); };
+  const draw = () => {
+    list.replaceChildren(...results.map((r, i) => h('div', { class: 'sr' + (i === sel ? ' sel' : ''), onclick: () => { close(); r.run(); }, onmousemove: () => { sel = i; list.querySelectorAll('.sr').forEach((el, j) => el.classList.toggle('sel', j === i)); } },
+      h('span', { class: 'st', text: r.tag }), h('span', { class: 'sl', text: r.label }), h('span', { class: 'sub', text: r.sub || '' }))));
+    if (!results.length) list.replaceChildren(h('div', { class: 'empty', text: input.value.trim() ? 'No matches.' : 'Start typing.' }));
+  };
+  const addPassage = (d) => {
+    let g = curGroup(); if (!g || g.type === 'song') { g = { id: uid(), type: 'sermon', title: 'Scripture', notes: '', slides: [] }; S.svc.groups.push(g); }
+    const full = formatRef(d.book.name, d.verses, d.ends) + ' (' + d.translation + ')';
+    const parts = splitPassage(d.verses, { maxChars: 220, numbers: localStorage.getItem('wp_pref_vnums') !== '0' });
+    const first = []; for (const p of parts) { const sl = { id: uid(), kind: 'scripture', label: '', text: p.text, ref: full }; g.slides.push(sl); first.push(sl); }
+    touch(); S.itemId = g.id; S.view = 'item'; renderMain(); toast('Added ' + full);
+  };
+  const run = async () => {
+    const q = input.value.trim().toLowerCase(); const my = ++seq; results = []; sel = 0;
+    if (q && S.svc) {
+      for (const g of S.svc.groups) for (const s of g.slides) {
+        if (results.length >= 8) break;
+        const hay = ((s.text || '') + ' ' + (s.label || '') + ' ' + (s.ref || '')).toLowerCase();
+        if (hay.includes(q)) results.push({ tag: 'Slide', label: (s.text || s.label || (s.media && s.media.name) || '').replace(/\s+/g, ' ').slice(0, 70), sub: g.title || GROUP_TYPES[g.type].label, run: () => { goLive(g.id, s.id); if (S.view === 'item') { S.itemId = g.id; renderSide(); renderCenter(); } } });
+      }
+      for (const g of S.svc.groups) if ((g.title || '').toLowerCase().includes(q)) results.push({ tag: 'Item', label: g.title, sub: GROUP_TYPES[g.type].label, run: () => { S.itemId = g.id; S.view = 'item'; renderMain(); } });
+    }
+    if (q) for (const sg of S.songs.filter((x) => x.title.toLowerCase().includes(q) || x.lyrics.toLowerCase().includes(q)).slice(0, 6)) results.push({ tag: 'Song', label: sg.title, sub: S.svc ? 'Add to service' : 'Open', run: () => (S.svc ? addSongToService(sg) : songDialog(sg)) });
+    const media = q ? S.media.filter((m) => m.name.toLowerCase().includes(q)).slice(0, 3) : [];
+    for (const m of media) results.push({ tag: 'Media', label: m.name, sub: m.type, run: () => { S.view = 'media'; renderMain(); } });
+    draw();
+    if (/[a-z]/i.test(q) && /\d/.test(q) && q.length > 2 && S.translations.length) { // looks like a reference
+      try {
+        const d = await api(`/bible/passage?t=${encodeURIComponent(S.bibleAbbr)}&ref=${encodeURIComponent(q)}`);
+        if (my !== seq) return;
+        const g = curGroup(); const where = g && g.type !== 'song' ? g.title || GROUP_TYPES[g.type].label : 'a new Scripture item';
+        results.unshift({ tag: 'Scripture', label: formatRef(d.book.name, d.verses, d.ends) + ' (' + d.translation + ')', sub: 'Add to ' + where, run: () => (S.svc ? addPassage(d) : toast('Open a service first')) });
+        draw();
+      } catch { /* not a reference */ }
+    }
+  };
+  let t = 0; input.oninput = () => { clearTimeout(t); t = setTimeout(run, 120); };
+  dlg.addEventListener('keydown', (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); sel = Math.min(results.length - 1, sel + 1); draw(); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); sel = Math.max(0, sel - 1); draw(); }
+    else if (e.key === 'Enter') { e.preventDefault(); const r = results[sel]; if (r) { close(); r.run(); } }
+  });
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg); dlg.showModal(); input.focus(); draw();
+}
+
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

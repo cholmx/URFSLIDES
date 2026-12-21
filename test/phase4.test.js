@@ -73,3 +73,35 @@ test('video background themes are validated', async () => {
   const mov = await call('POST', '/api/themes', { name: 'Mov', type: 'video', video: hash + '.mov' });
   assert.equal(mov.data.video, '');
 });
+
+test('phase 5 fields: loop, countdown and date-limited slides are validated', async () => {
+  const groups = [
+    { id: 'g1', type: 'looping', title: 'Loop', loop: { on: true, seconds: 999 }, countdown: { mode: 'time', time: '25:99', weekly: true, days: [0, 3, 9, 'x'], label: 'Service starts in' }, slides: [{ id: 's1', text: 'a', from: '2026-01-01', to: 'junk' }] },
+    { id: 'g2', type: 'countdown', title: 'CD', countdown: { mode: 'duration', minutes: 5000, seconds: 70 }, slides: [] },
+    { id: 'g3', type: 'nonsense', title: 'x', loop: 'no', countdown: 5, slides: [] },
+  ];
+  const svc = (await call('POST', '/api/services', { title: 'P5' })).data;
+  const put = await call('PUT', `/api/services/${svc.id}`, { groups, baseVersion: svc.version });
+  assert.equal(put.status, 200);
+  const got = (await call('GET', `/api/services/${svc.id}`)).data.groups;
+  assert.deepEqual(got[0].loop, { on: true, seconds: 120 });
+  assert.equal(got[0].countdown.time, '10:00'); assert.deepEqual(got[0].countdown.days, [0, 3]); assert.equal(got[0].countdown.label, 'Service starts in');
+  assert.equal(got[0].slides[0].from, '2026-01-01'); assert.equal(got[0].slides[0].to, '');
+  assert.equal(got[1].type, 'countdown'); assert.equal(got[1].countdown.minutes, 600); assert.equal(got[1].countdown.seconds, 59);
+  assert.equal(got[2].type, 'sermon'); assert.equal(got[2].loop, null); assert.equal(got[2].countdown, null);
+});
+
+test('countdown targets: weekly recurrence, one-off dates, durations, formatting, slide windows', async () => {
+  const { countdownTarget, fmtCountdown, slideActive } = await import('../public/lib.mjs');
+  const now = new Date(2026, 11, 21, 9, 0, 0).getTime(); // Monday 21 Dec 2026, 9:00 local
+  const sun10 = countdownTarget({ mode: 'time', time: '10:00', weekly: true, days: [0] }, now);
+  assert.equal(new Date(sun10).getDay(), 0); assert.equal(new Date(sun10).getDate(), 27); assert.equal(new Date(sun10).getHours(), 10);
+  assert.equal(new Date(countdownTarget({ mode: 'time', time: '09:30', weekly: true, days: [1] }, now)).getDate(), 21); // later today
+  assert.equal(new Date(countdownTarget({ mode: 'time', time: '08:00', weekly: true, days: [1] }, now)).getDate(), 28); // already passed: next week
+  assert.equal(countdownTarget({ mode: 'time', time: '10:00', weekly: false, date: '2026-12-01' }, now), null);
+  assert.ok(countdownTarget({ mode: 'time', time: '10:00', weekly: false, date: '2026-12-25' }, now) > now);
+  assert.equal(countdownTarget({ mode: 'duration', minutes: 5, seconds: 30 }, now), now + 330000);
+  assert.equal(fmtCountdown(330000), '5:30'); assert.equal(fmtCountdown(3725000), '1:02:05'); assert.equal(fmtCountdown(-5), '0:00');
+  assert.equal(slideActive({ from: '2026-12-25' }, '2026-12-21'), false); assert.equal(slideActive({ to: '2026-12-20' }, '2026-12-21'), false);
+  assert.equal(slideActive({ from: '2026-12-01', to: '2026-12-31' }, '2026-12-21'), true); assert.equal(slideActive({}, '2026-12-21'), true);
+});

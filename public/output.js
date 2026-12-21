@@ -1,4 +1,4 @@
-import { fitSlide, applyTheme, backdrop, themeCss, THEME_BASE } from '/lib.mjs';
+import { fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown } from '/lib.mjs';
 
 const token = location.pathname.split('/').filter(Boolean).pop();
 const layers = [document.getElementById('a'), document.getElementById('b')];
@@ -57,6 +57,19 @@ function placeBox(layer, box) {
   Object.assign(box.style, { width: cfg.width + '%', height: cfg.band + '%', justifyContent: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[cfg.pos],
     marginTop: cfg.pos === 'top' ? H * cfg.inset / 100 + 'px' : '0', marginBottom: cfg.pos === 'bottom' ? H * cfg.inset / 100 + 'px' : '0' });
 }
+let cdTarget = null, cdInfo = null;
+const cdEl = document.getElementById('cd');
+function tickCd() {
+  const left = cdTarget == null ? null : cdTarget - performance.now();
+  const show = left != null && cdInfo;
+  const text = show ? fmtCountdown(left) : '';
+  if (cfg.kind === 'stage') { const l = document.getElementById('mcd'); if (l) l.textContent = show ? (cdInfo.label ? cdInfo.label + ' ' : '') + text : ''; cdEl.style.display = 'none'; return; }
+  if (!show) { cdEl.style.display = 'none'; return; }
+  cdEl.className = cdInfo.style === 'center' ? 'center' : 'corner';
+  cdEl.innerHTML = ''; if (cdInfo.label) { const s = document.createElement('small'); s.textContent = cdInfo.label; cdEl.append(s); }
+  cdEl.append(document.createTextNode(text)); cdEl.style.display = 'block';
+}
+setInterval(tickCd, 250);
 function renderStage(p) {
   document.getElementById('mlabel').textContent = (p.slide && p.slide.label) || '';
   const nowT = p.mode !== 'slide' ? (p.mode === 'logo' ? 'LOGO' : 'BLANK') : p.slide ? (p.slide.text || (p.slide.media ? '[' + (p.slide.media.type === 'video' ? 'Video' : 'Image') + ': ' + (p.slide.media.name || '') + ']' : '')) : '';
@@ -118,11 +131,18 @@ function showMedia(layer, m) {
 }
 
 async function render(p) {
+  if (p.refresh && last) { // timer top-up only: don't redraw the slide
+    if (p.cd && p.mode === 'slide') { cdTarget = performance.now() + p.cd.remaining; cdInfo = p.cd; tickCd(); }
+    return;
+  }
   if (last && last.by === p.by && p.n <= last.n) return; // ignore stale messages from the same operator
   last = p;
   const mine = ++ticket;
   await ensureFont(p.theme && p.theme.font);
   if (mine !== ticket) return; // a newer slide arrived while the font loaded
+  // countdown overlay (top-right over looping slides, or large in the middle for a Countdown slide)
+  if (p.cd && p.mode === 'slide') { cdTarget = performance.now() + p.cd.remaining; cdInfo = p.cd; } else { cdTarget = null; cdInfo = null; }
+  tickCd();
   if (cfg.kind === 'stage') { renderStage(p); return; }
   if (p.mix) { mix = { music: p.mix.music ?? 1, video: p.mix.video ?? 1 }; front >= 0 && layers[front].querySelectorAll('video').forEach((v) => { v.volume = Math.min(1, mix.video); }); }
   if (cfg.audio) applyMusic(p.music, p.musicFadeOut); else mix = { music: 0, video: 0 };
