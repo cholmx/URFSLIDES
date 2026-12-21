@@ -3,6 +3,8 @@ import { parsePptx } from '/pptx.mjs';
 import { parseSongText } from '/songimport.mjs';
 import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
+const CFG = window.WP_SUPABASE || null;
+const backend = CFG && CFG.url ? await (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
 const root = document.getElementById('app');
 const clientId = uid();
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
@@ -61,6 +63,10 @@ const cache = {
   del: (k) => localStorage.removeItem('wp_' + k),
 };
 async function api(path, { method = 'GET', body } = {}) {
+  if (backend) {
+    try { const d = await backend.api(path, { method, body }); setOnline(true); return d; }
+    catch (e) { if (e.offline) setOnline(false); else if (e.status !== 0) setOnline(true); throw e; }
+  }
   let res;
   try {
     res = await fetch('/api' + path, { method, headers: body ? { 'Content-Type': 'application/json' } : undefined, body: body ? JSON.stringify(body) : undefined, credentials: 'same-origin' });
@@ -115,6 +121,7 @@ const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s
 // ---------- boot ----------
 async function boot() {
   let st;
+  if (window.WP_NEEDS_CONFIG) { root.replaceChildren(h('div', { class: 'auth' }, h('h1', { text: 'Supabase is not connected' }), h('p', { text: 'This site was built without its Supabase address and key. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to the project settings, then publish again.' }))); return; }
   try { st = await api('/status'); cache.set('status', st); }
   catch (e) { st = e.offline ? cache.get('status') : null; if (!st) { root.replaceChildren(h('div', { class: 'auth' }, h('p', { text: 'Cannot reach the server.' }))); return; } }
   S.church = st.church || S.church;
@@ -122,7 +129,7 @@ async function boot() {
   if (!st.user) return renderAuth('login');
   S.user = st.user;
   await loadData();
-  connectWs();
+  if (!backend) connectWs();
   renderMain();
   setInterval(pollRemote, 10000);
   setInterval(retrySave, 8000);
@@ -143,27 +150,29 @@ async function loadData() {
 
 // ---------- auth screens ----------
 function renderAuth(mode) {
-  const setup = mode === 'setup';
+  const setup = mode === 'setup', join = mode === 'join', create = setup || join;
   const err = h('div', { class: 'err' });
   const f = {
     church: h('input', { type: 'text', placeholder: 'Church name', value: S.church.name === 'My Church' ? '' : S.church.name }),
     name: h('input', { type: 'text', placeholder: 'Your name' }),
     email: h('input', { type: 'email', placeholder: 'Email', autocomplete: 'username' }),
-    pw: h('input', { type: 'password', placeholder: setup ? 'Password (8+ characters)' : 'Password', autocomplete: setup ? 'new-password' : 'current-password' }),
+    pw: h('input', { type: 'password', placeholder: create ? 'Password (8+ characters)' : 'Password', autocomplete: create ? 'new-password' : 'current-password' }),
   };
   const form = h('form', { onsubmit: async (e) => {
     e.preventDefault(); err.textContent = '';
     try {
       if (setup) await api('/setup', { method: 'POST', body: { churchName: f.church.value, name: f.name.value, email: f.email.value, password: f.pw.value } });
+      else if (join) await api('/join', { method: 'POST', body: { email: f.email.value, password: f.pw.value } });
       else await api('/login', { method: 'POST', body: { email: f.email.value, password: f.pw.value } });
       location.reload();
     } catch (ex) { err.textContent = ex.offline ? 'You are offline.' : ex.message; }
   } },
   h('span', { class: 'mark' }, icon('play')),
-  h('h1', { text: setup ? 'Welcome' : 'Sign in' }),
-  h('p', { text: setup ? 'Create your church account. You will be the administrator and can add your team afterwards.' : S.church.name }),
+  h('h1', { text: setup ? 'Welcome' : join ? 'Join your team' : 'Sign in' }),
+  h('p', { text: setup ? 'Create your church account. You will be the administrator and can add your team afterwards.' : join ? 'Use the email your administrator added, and choose a password.' : S.church.name }),
   setup && f.church, setup && f.name, f.email, f.pw, err,
-  h('button', { class: 'btn primary', type: 'submit', text: setup ? 'Create account' : 'Sign in' }));
+  h('button', { class: 'btn primary', type: 'submit', text: create ? 'Create account' : 'Sign in' }),
+  backend && !setup && h('button', { class: 'btn small', type: 'button', style: 'margin-top:6px', text: join ? 'I already have an account' : 'I was invited — create my account', onclick: () => renderAuth(join ? 'login' : 'join') }));
   root.replaceChildren(h('div', { class: 'auth' }, form));
   f.email.focus();
 }
@@ -1039,12 +1048,15 @@ async function showTeam() {
   let users; try { users = await api('/users'); } catch (e) { return toast(e.message); }
   const name = h('input', { type: 'text', placeholder: 'Name' }), email = h('input', { type: 'email', placeholder: 'Email' }), pw = h('input', { type: 'text', placeholder: 'Temporary password (8+)' });
   const admin = h('input', { type: 'checkbox' }); const err = h('div', { class: 'err' });
-  const list = h('table', { class: 'list' }, h('tbody', {}, users.map((u) => h('tr', {}, h('td', {}, h('b', { text: u.name })), h('td', { class: 'sub', text: u.email }), h('td', { class: 'sub', text: u.isAdmin ? 'Admin' : '' }),
-    h('td', {}, h('button', { class: 'btn small', text: 'Reset password', onclick: async () => { const p = await promptText('Reset password', 'New temporary password (8+ characters)'); if (p) { try { await api(`/users/${u.id}/password`, { method: 'POST', body: { password: p } }); toast('Password reset'); } catch (e) { toast(e.message); } } } }))))));
-  modal('Team', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(560px,88vw)' }, list, h('b', { text: 'Add a team member' }),
-    h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, name, email), pw, h('label', {}, admin, ' Administrator'), err),
-  [{ label: 'Close', value: null }, { label: 'Add member', cls: 'primary', action: async () => {
-    try { await api('/users', { method: 'POST', body: { name: name.value, email: email.value, password: pw.value, isAdmin: admin.checked } }); toast('Member added — share the email and temporary password with them'); return true; } catch (e) { err.textContent = e.message; return false; }
+  const list = h('table', { class: 'list' }, h('tbody', {}, users.map((u) => h('tr', {}, h('td', {}, h('b', { text: u.name })), h('td', { class: 'sub', text: u.email }), h('td', { class: 'sub', text: u.pending ? 'Invited' : u.isAdmin ? 'Admin' : '' }),
+    h('td', {}, u.pending
+      ? h('button', { class: 'btn small', text: 'Cancel invite', onclick: async (e) => { try { await api('/users/' + encodeURIComponent(u.id), { method: 'DELETE' }); e.target.closest('tr').remove(); } catch (x) { toast(x.message); } } })
+      : h('button', { class: 'btn small', text: 'Reset password', onclick: async () => { const p = await promptText('Reset password', 'New temporary password (8+ characters)'); if (p) { try { await api(`/users/${u.id}/password`, { method: 'POST', body: { password: p } }); toast('Password reset'); } catch (e) { toast(e.message); } } } }))))));
+  modal('Team', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(560px,88vw)' }, list, h('b', { text: backend ? 'Invite a team member' : 'Add a team member' }),
+    backend && h('div', { class: 'sub', text: 'They open the site, choose “I was invited — create my account”, and pick their own password.' }),
+    h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:8px' }, name, email), !backend && pw, h('label', {}, admin, ' Administrator'), err),
+  [{ label: 'Close', value: null }, { label: backend ? 'Invite' : 'Add member', cls: 'primary', action: async () => {
+    try { await api('/users', { method: 'POST', body: { name: name.value, email: email.value, password: pw.value, isAdmin: admin.checked } }); toast(backend ? 'Invited — they can now create their account' : 'Member added — share the email and temporary password with them'); return true; } catch (e) { err.textContent = e.message; return false; }
   } }]);
 }
 function showAccount() {

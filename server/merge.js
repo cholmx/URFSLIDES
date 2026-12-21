@@ -1,7 +1,9 @@
 'use strict';
 // Three-way merge of a service, so two people (or one person who edited offline) don't overwrite each other.
 // base = the version both started from, mine = what is being saved, theirs = what is stored now.
-const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// Compare by value, ignoring key order (Postgres stores JSON with its own key order).
+const canon = (v) => (Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, canon(v[k])])) : v);
+const same = (a, b) => JSON.stringify(canon(a ?? null)) === JSON.stringify(canon(b ?? null));
 
 function order(primary, secondary, keep) {
   const out = primary.filter((id) => keep.has(id));

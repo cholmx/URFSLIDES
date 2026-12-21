@@ -1,0 +1,31 @@
+#!/usr/bin/env node
+'use strict';
+// Builds the static site into dist/ for hosts like Bolt: the app files, plus the Supabase connection.
+// Reads SUPABASE_URL / SUPABASE_ANON_KEY (or the VITE_ versions Bolt sets) from the environment or a .env file.
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.join(__dirname, '..');
+const dist = path.join(root, 'dist');
+
+function env(name) {
+  for (const k of [name, 'VITE_' + name]) if (process.env[k]) return process.env[k].trim();
+  try {
+    const m = new RegExp(`^(?:VITE_)?${name}\\s*=\\s*["']?([^"'\\r\\n]+)`, 'm').exec(fs.readFileSync(path.join(root, '.env'), 'utf8'));
+    if (m) return m[1].trim();
+  } catch { /* no .env */ }
+  return '';
+}
+
+(async () => {
+  fs.rmSync(dist, { recursive: true, force: true });
+  fs.cpSync(path.join(root, 'public'), dist, { recursive: true });
+  const url = env('SUPABASE_URL'), anonKey = env('SUPABASE_ANON_KEY');
+  if (!url || !anonKey) {
+    console.warn('! SUPABASE_URL / SUPABASE_ANON_KEY not found. The site will build, but will ask for them when opened.');
+    fs.writeFileSync(path.join(dist, 'config.js'), 'window.WP_SUPABASE = null;\nwindow.WP_NEEDS_CONFIG = true;\n');
+  } else {
+    fs.writeFileSync(path.join(dist, 'config.js'), `window.WP_SUPABASE = ${JSON.stringify({ url, anonKey })};\n`);
+  }
+  await require('esbuild').build({ entryPoints: [path.join(root, 'supabase/client/backend.mjs')], bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, outfile: path.join(dist, 'backend.mjs'), logLevel: 'warning' });
+  console.log('Built dist/ (' + (url ? 'Supabase connected' : 'no Supabase keys') + ')');
+})().catch((e) => { console.error(e); process.exit(1); });

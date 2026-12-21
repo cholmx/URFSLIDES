@@ -425,12 +425,7 @@ function createApp(db, opts = {}) {
 
   // ---- songs ----
   const songRow = (r) => ({ id: r.id, title: r.title, ccli: r.ccli, copyright: r.copyright, lyrics: r.lyrics, sections: JSON.parse(r.sections), arrangement: JSON.parse(r.arrangement), perSlide: r.per_slide, updatedAt: r.updated_at });
-  const cleanArrangement = (a, n) => (Array.isArray(a) && a.length <= 200 ? a.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < n) : []);
-  const cleanPerSlide = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 12 ? n : 4; };
-  function cleanSections(sections) {
-    if (!Array.isArray(sections) || sections.length > 200) return null;
-    return sections.map((s) => ({ kind: str(s && s.kind, 20) || 'verse', label: str(s && s.label, 60), text: str(s && s.text, 4000) }));
-  }
+  const { cleanArrangement, cleanPerSlide, cleanSections } = require('./clean');
   app.get('/api/songs', (req, res) => res.json(db.prepare('SELECT * FROM songs ORDER BY title COLLATE NOCASE').all().map(songRow)));
   app.post('/api/songs', (req, res) => {
     const title = str(req.body.title); const sections = cleanSections(req.body.sections);
@@ -474,58 +469,7 @@ function createApp(db, opts = {}) {
   });
 
   // ---- services ----
-  const GROUP_TYPES = ['song', 'sermon', 'looping', 'announcements', 'welcome', 'countdown'];
-  const mediaFile = (f) => (typeof f === 'string' && mediaLib.FILE_RE.test(f) ? f : '');
-  function cleanSlideMedia(m) {
-    const file = mediaFile(m && m.file); if (!file) return null;
-    const type = /\.(mp4|webm|mov)$/.test(file) ? 'video' : /\.(jpg|png|gif|webp)$/.test(file) ? 'image' : null; if (!type) return null;
-    return { file, type, name: str(m.name, 120), fit: m.fit === 'cover' ? 'cover' : 'contain', loop: !!m.loop, mute: !!m.mute };
-  }
-  function cleanMusic(m) {
-    const file = mediaFile(m && m.file); if (!file || !/\.(mp3|m4a|ogg|wav|flac)$/.test(file)) return null;
-    const n = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
-    return { file, name: str(m.name, 120), volume: n(m.volume, 0, 100, 70), fadeIn: n(m.fadeIn, 0, 30, 4), fadeOut: n(m.fadeOut, 0, 30, 3) };
-  }
-  const DATE = /^\d{4}-\d{2}-\d{2}$/;
-  const dateStr = (v) => (typeof v === 'string' && DATE.test(v) && !Number.isNaN(Date.parse(v)) ? v : '');
-  function cleanLoop(l) {
-    if (!l || typeof l !== 'object') return null;
-    const sec = Number(l.seconds);
-    return { on: l.on !== false, seconds: Number.isFinite(sec) ? Math.min(120, Math.max(2, Math.round(sec))) : 8 };
-  }
-  function cleanCountdown(c) {
-    if (!c || typeof c !== 'object') return null;
-    const n = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d; };
-    const days = Array.isArray(c.days) ? [...new Set(c.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
-    return {
-      mode: c.mode === 'duration' ? 'duration' : 'time',
-      time: typeof c.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(c.time) ? c.time : '10:00',
-      weekly: c.weekly !== false, days: days.length ? days : [0], date: dateStr(c.date),
-      minutes: n(c.minutes, 0, 600, 5), seconds: n(c.seconds, 0, 59, 0),
-      label: str(c.label, 60), zero: c.zero === 'stay' ? 'stay' : 'welcome',
-    };
-  }
-  function cleanGroups(groups) {
-    if (!Array.isArray(groups) || groups.length > 200) return null;
-    if (JSON.stringify(groups).length > MAX_GROUPS_JSON) return null;
-    return groups.map((g) => ({
-      id: str(g && g.id, 40),
-      type: GROUP_TYPES.includes(g && g.type) ? g.type : 'sermon',
-      title: str(g && g.title, 200),
-      songId: g && g.songId ? Number(g.songId) || null : null,
-      theme: str(g && g.theme, 40),
-      music: cleanMusic(g && g.music),
-      loop: cleanLoop(g && g.loop),
-      countdown: cleanCountdown(g && g.countdown),
-      notes: str(g && g.notes, 2000),
-      slides: Array.isArray(g && g.slides) ? g.slides.slice(0, 500).map((s) => ({
-        id: str(s && s.id, 40), text: str(s && s.text, 4000),
-        kind: str(s && s.kind, 20), label: str(s && s.label, 60), ref: str(s && s.ref, 120),
-        media: cleanSlideMedia(s && s.media),
-        from: dateStr(s && s.from), to: dateStr(s && s.to),
-      })) : [],
-    }));
-  }
+  const { cleanGroups } = require('./clean');
   const svcRow = (r, full = true) => ({
     id: r.id, title: r.title, date: r.date, theme: r.theme, version: r.version, updatedAt: r.updated_at,
     ...(full ? { groups: JSON.parse(r.groups) } : {}),

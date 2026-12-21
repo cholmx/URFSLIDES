@@ -86,3 +86,12 @@ test('service import via groups, full backup (admin), output status and mirrored
   assert.equal(cfg.ratio, '16:10'); assert.equal(cfg.mirrorOf, outs[0].id);
   w.close();
 });
+
+test('merge ignores key order (JSON stored by Postgres comes back reordered)', () => {
+  const { mergeGroups } = require('../server/merge');
+  const base = [{ id: 'a', title: 'One', slides: [{ id: 's', text: 'x', kind: '' }] }];
+  const mine = [{ title: 'One', id: 'a', slides: [{ kind: '', text: 'x', id: 's' }] }];
+  const theirs = [{ id: 'a', title: 'One!', slides: [{ id: 's', text: 'x', kind: '' }] }];
+  const r = mergeGroups(base, mine, theirs);
+  assert.equal(r.conflicts.length, 0); assert.equal(r.groups[0].title, 'One!');
+});
