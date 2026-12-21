@@ -1,22 +1,44 @@
-import { fitText, DEFAULT_THEME } from '/lib.mjs';
+import { fitText, applyTheme, themeCss, THEME_BASE } from '/lib.mjs';
 
 const token = location.pathname.split('/').filter(Boolean).pop();
 const layers = [document.getElementById('a'), document.getElementById('b')];
 let front = 0, last = null;
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
 
-function render(p) {
+// Imported Google fonts: make sure the page has the font before showing text in it.
+const known = new Set(); let lastSync = 0, ticket = 0;
+async function syncFonts() {
+  if (Date.now() - lastSync < 10000) return; lastSync = Date.now();
+  try {
+    const css = await (await fetch('/fonts.css', { cache: 'no-cache' })).text();
+    known.clear(); for (const m of css.matchAll(/font-family:"([^"]+)"/g)) known.add(m[1]);
+    const l = document.getElementById('fontcss');
+    await new Promise((r) => { l.onload = l.onerror = r; l.href = '/fonts.css?v=' + Date.now(); });
+  } catch { /* offline: the cached stylesheet is already linked */ }
+}
+async function ensureFont(font) {
+  if (!font || !font.startsWith('gf:')) return;
+  const fam = font.slice(3);
+  if (!known.has(fam)) await syncFonts();
+  try { await Promise.race([document.fonts.load(`600 40px "${fam}"`), new Promise((r) => setTimeout(r, 2000))]); } catch { /* ignore */ }
+}
+syncFonts();
+
+async function render(p) {
   // ignore stale messages from the same operator
   if (last && last.by === p.by && p.n <= last.n) return;
   last = p;
+  const mine = ++ticket;
+  await ensureFont(p.theme && p.theme.font);
+  if (mine !== ticket) return; // a newer slide arrived while the font loaded
   try { localStorage.setItem('wp_out_last', JSON.stringify(p)); } catch { /* ignore */ }
-  const t = { ...DEFAULT_THEME, ...(p.theme || {}) };
+  const t = { ...THEME_BASE, ...(p.theme || {}) };
   const showText = p.mode === 'slide' ? (p.slide ? p.slide.text : '') : p.mode === 'logo' ? (p.church || '') : '';
   const next = layers[1 - front], cur = layers[front];
-  next.style.background = p.mode === 'slide' && p.slide ? t.bg : '#000';
-  next.style.color = t.color; next.style.fontFamily = t.font;
-  const txt = next.querySelector('.txt'); txt.textContent = showText;
-  txt.style.textTransform = t.uppercase ? 'uppercase' : 'none';
+  const txt = next.querySelector('.txt');
+  applyTheme(next, next.querySelector('.box'), txt, t, { background: false });
+  next.style.background = p.mode === 'slide' && p.slide ? themeCss(t).background : '#000';
+  txt.textContent = showText;
   next.classList.add('on'); cur.classList.remove('on'); front = 1 - front;
   requestAnimationFrame(() => fitText(next.querySelector('.box'), txt, { min: 12, max: 400 }));
 }

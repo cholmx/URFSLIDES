@@ -4,6 +4,10 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 
+function addColumn(db, table, col, def) {
+  if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
+}
+
 function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
@@ -70,8 +74,27 @@ function openDb(file) {
       item TEXT NOT NULL DEFAULT '',
       at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+    CREATE TABLE IF NOT EXISTS themes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      data TEXT NOT NULL,
+      updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
+    CREATE TABLE IF NOT EXISTS fonts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      family TEXT NOT NULL UNIQUE,
+      css TEXT NOT NULL,
+      files TEXT NOT NULL DEFAULT '[]',
+      added_by INTEGER,
+      added_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     INSERT OR IGNORE INTO church (id) VALUES (1);
   `);
+  // Migrations (phase 2): themes, song arrangements
+  addColumn(db, 'church', 'default_theme', "TEXT NOT NULL DEFAULT 'preset:midnight'");
+  addColumn(db, 'services', 'theme', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'songs', 'arrangement', "TEXT NOT NULL DEFAULT '[]'");
+  addColumn(db, 'songs', 'per_slide', 'INTEGER NOT NULL DEFAULT 4');
   if (!db.prepare('SELECT 1 FROM outputs LIMIT 1').get()) {
     db.prepare('INSERT INTO outputs (name, token) VALUES (?, ?)')
       .run('Main projector', crypto.randomBytes(18).toString('hex'));

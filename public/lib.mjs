@@ -72,10 +72,15 @@ export function parseLyrics(raw) {
   return sections;
 }
 
-/** Sections -> slides, splitting any section longer than maxLines. */
-export function sectionsToSlides(sections, maxLines = 4) {
+/**
+ * Sections -> slides. `order` is an optional arrangement (list of section indexes,
+ * repeats allowed); without it sections play in written order. Sections longer than
+ * maxLines are split across slides.
+ */
+export function sectionsToSlides(sections, maxLines = 4, order = null) {
+  const seq = order && order.length ? order.filter((i) => sections[i]).map((i) => sections[i]) : sections;
   const slides = [];
-  for (const s of sections) {
+  for (const s of seq) {
     const lines = s.text.split('\n');
     const parts = [];
     for (let i = 0; i < lines.length; i += maxLines) parts.push(lines.slice(i, i + maxLines).join('\n'));
@@ -85,6 +90,19 @@ export function sectionsToSlides(sections, maxLines = 4) {
     }));
   }
   return slides;
+}
+
+/** Paste-and-go for non-song items: split free text into slides. mode: 'blank' | 'line' | number of lines. */
+export function textToSlides(raw, mode = 'blank') {
+  const text = String(raw || '').replace(/\r\n?/g, '\n').trim();
+  if (!text) return [];
+  let chunks;
+  if (mode === 'line') chunks = text.split('\n').map((l) => l.trim()).filter(Boolean);
+  else if (typeof mode === 'number') {
+    const lines = text.split('\n').map((l) => l.trim()).filter(Boolean); chunks = [];
+    for (let i = 0; i < lines.length; i += mode) chunks.push(lines.slice(i, i + mode).join('\n'));
+  } else chunks = text.split(/\n\s*\n/).map((c) => c.trim()).filter(Boolean);
+  return chunks.map((t) => ({ id: uid(), kind: '', label: '', text: t }));
 }
 
 /** Flat list of every slide in a service, with its group. */
@@ -97,18 +115,71 @@ export function flattenService(groups) {
 /** Shrink font until the text fits its box (binary search). */
 export function fitText(box, textEl, { min = 10, max = 400 } = {}) {
   const h = box.clientHeight, w = box.clientWidth;
-  if (!h || !w) return;
+  if (!h || !w) return 0;
   let lo = min, hi = Math.min(max, h);
   textEl.style.fontSize = hi + 'px';
-  if (textEl.scrollHeight <= h && textEl.scrollWidth <= w) return;
+  if (textEl.scrollHeight <= h && textEl.scrollWidth <= w) return hi;
   while (hi - lo > 1) {
     const mid = (lo + hi) >> 1;
     textEl.style.fontSize = mid + 'px';
     if (textEl.scrollHeight <= h && textEl.scrollWidth <= w) lo = mid; else hi = mid;
   }
   textEl.style.fontSize = lo + 'px';
+  return lo;
 }
 
-export const DEFAULT_THEME = { bg: 'linear-gradient(135deg,#0a1e3d 0%,#0e4a63 100%)', color: '#ffffff', font: 'system-ui, sans-serif', uppercase: false };
+// ---------- themes ----------
+export const FONTS = {
+  system: { label: 'Modern',  css: '-apple-system,BlinkMacSystemFont,"SF Pro Display","Segoe UI Variable","Segoe UI",system-ui,Roboto,sans-serif' },
+  serif:  { label: 'Classic', css: '"New York",Georgia,"Times New Roman",serif' },
+  bold:   { label: 'Impact',  css: '"Arial Black","Helvetica Neue",Arial,sans-serif' },
+  light:  { label: 'Light',   css: '"Helvetica Neue","SF Pro Display",Helvetica,Arial,sans-serif' },
+};
+/** CSS font stack for a theme font key: built-ins, or `gf:Family` for an imported Google font. */
+export function fontCss(key) {
+  if (typeof key === 'string' && key.startsWith('gf:') && /^[A-Za-z0-9 ]{2,60}$/.test(key.slice(3))) return `"${key.slice(3)}",${FONTS.system.css}`;
+  return (FONTS[key] || FONTS.system).css;
+}
+export const THEME_BASE = { type: 'gradient', c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, margin: 6 };
+const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
+export const PRESET_THEMES = [
+  mk('midnight', 'Midnight', {}),
+  mk('sunrise', 'Sunrise', { c1: '#7a1f3d', c2: '#e8743b', angle: 150 }),
+  mk('forest', 'Forest', { c1: '#0d2b1f', c2: '#2f6b4f', angle: 160 }),
+  mk('royal', 'Royal', { c1: '#1d1146', c2: '#5b3fb5', angle: 135 }),
+  mk('slate', 'Slate', { type: 'solid', c1: '#26282d', c2: '#26282d', weight: 600 }),
+  mk('black', 'Pure Black', { type: 'solid', c1: '#000000', c2: '#000000', weight: 700 }),
+  mk('paper', 'Paper', { type: 'solid', c1: '#f6f3ec', c2: '#f6f3ec', color: '#1c1b19', font: 'serif', shadow: false, weight: 600 }),
+  mk('lyrics', 'Lower Left', { type: 'solid', c1: '#101114', c2: '#101114', align: 'left', valign: 'bottom', font: 'light', weight: 600, margin: 8 }),
+];
+export const DEFAULT_THEME_ID = 'preset:midnight';
+export const DEFAULT_THEME = PRESET_THEMES[0];
+
+export function resolveThemeById(id, custom = []) {
+  return PRESET_THEMES.find((t) => t.id === id) || custom.find((t) => t.id === id) || null;
+}
+
+/** Style values for a theme (used by operator thumbnails, preview and every output). */
+export function themeCss(t) {
+  t = { ...THEME_BASE, ...(t || {}) };
+  const font = fontCss(t.font);
+  return {
+    background: t.type === 'solid' ? t.c1 : `linear-gradient(${t.angle}deg,${t.c1} 0%,${t.c2} 100%)`,
+    color: t.color, fontFamily: font, fontWeight: String(t.weight),
+    textTransform: t.uppercase ? 'uppercase' : 'none', textAlign: t.align,
+    textShadow: t.shadow ? '0 2px 10px rgba(0,0,0,.55)' : 'none',
+    alignItems: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[t.valign] || 'center',
+    boxWidth: (100 - 2 * t.margin) + '%', boxHeight: '84%',
+  };
+}
+
+/** Apply a theme to a layer (background/colour), its text box and its text element. */
+export function applyTheme(layer, box, txt, t, { background = true } = {}) {
+  const c = themeCss(t);
+  if (background) layer.style.background = c.background;
+  layer.style.color = c.color;
+  box.style.width = c.boxWidth; box.style.height = c.boxHeight; box.style.alignItems = c.alignItems;
+  Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });
+}
 
 export const KIND_BADGE = { verse: null, prechorus: 'P', chorus: 'C', bridge: 'B', intro: 'I', ending: 'E', tag: 'T' };

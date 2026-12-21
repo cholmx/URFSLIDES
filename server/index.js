@@ -6,11 +6,17 @@ const path = require('node:path');
 const { WebSocketServer } = require('ws');
 const { openDb } = require('./db');
 const auth = require('./auth');
+const { cleanTheme } = require('./theme');
+const fonts = require('./fonts');
+const fs = require('node:fs');
+const os = require('node:os');
 
 const COOKIE = 'wp_session';
 const MAX_GROUPS_JSON = 2 * 1024 * 1024;
 
-function createApp(db) {
+function createApp(db, opts = {}) {
+  const fontDir = opts.fontDir || path.join(os.tmpdir(), 'wp-fonts-' + process.pid);
+  const fetchImpl = opts.fetchImpl || fetch;
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
@@ -50,8 +56,8 @@ function createApp(db) {
   // ---- status / auth ----
   app.get('/api/status', (req, res) => {
     const user = auth.userFromToken(db, req.cookies[COOKIE]);
-    const church = db.prepare('SELECT name, timezone FROM church WHERE id = 1').get();
-    res.json({ needsSetup: needsSetup(), user, church });
+    const c = db.prepare('SELECT name, timezone, default_theme FROM church WHERE id = 1').get();
+    res.json({ needsSetup: needsSetup(), user, church: { name: c.name, timezone: c.timezone, defaultTheme: c.default_theme } });
   });
 
   app.post('/api/setup', (req, res) => {
@@ -89,6 +95,18 @@ function createApp(db) {
     auth.destroySession(db, req.cookies[COOKIE]);
     res.clearCookie(COOKIE, { path: '/' });
     res.json({ ok: true });
+  });
+
+  // Imported fonts are public (the projector and stream pages have no login) and contain no private data.
+  app.get('/fonts.css', (req, res) => {
+    const css = db.prepare('SELECT css FROM fonts ORDER BY id').all().map((r) => r.css).join('\n');
+    res.type('text/css').set('Cache-Control', 'no-cache').send(css);
+  });
+  app.get('/fonts/:file', (req, res) => {
+    if (!fonts.FILE_RE.test(req.params.file)) return res.status(404).end();
+    const f = path.join(fontDir, req.params.file);
+    if (!fs.existsSync(f)) return res.status(404).end();
+    res.type('font/woff2').set('Cache-Control', 'public, max-age=31536000, immutable').sendFile(f);
   });
 
   app.use('/api', (req, res, next) => (req.path === '/status' ? next() : requireUser(req, res, next)));
@@ -131,16 +149,80 @@ function createApp(db) {
   });
 
   // ---- church / outputs ----
-  app.put('/api/church', requireAdmin, (req, res) => {
-    const name = str(req.body.name);
-    if (!name) return res.status(400).json({ error: 'Name required' });
-    db.prepare('UPDATE church SET name = ? WHERE id = 1').run(name);
+  app.put('/api/church', requireUser, (req, res) => {
+    if (req.body.name !== undefined) {
+      if (!req.user.isAdmin) return res.status(403).json({ error: 'Admin only' });
+      const name = str(req.body.name);
+      if (!name) return res.status(400).json({ error: 'Name required' });
+      db.prepare('UPDATE church SET name = ? WHERE id = 1').run(name);
+    }
+    if (req.body.defaultTheme !== undefined) {
+      const t = str(req.body.defaultTheme, 40);
+      if (!/^(preset:[a-z0-9-]+|custom:\d+)$/.test(t)) return res.status(400).json({ error: 'Bad theme' });
+      db.prepare('UPDATE church SET default_theme = ? WHERE id = 1').run(t);
+    }
+    res.json({ ok: true });
+  });
+
+  // ---- themes (custom; presets ship with the app) ----
+  const themeRow = (r) => ({ id: 'custom:' + r.id, ...JSON.parse(r.data), name: JSON.parse(r.data).name });
+  app.get('/api/themes', (req, res) => res.json(db.prepare('SELECT * FROM themes ORDER BY id').all().map(themeRow)));
+  app.post('/api/themes', (req, res) => {
+    const t = cleanTheme(req.body);
+    if (!t) return res.status(400).json({ error: 'A theme needs a name' });
+    const r = db.prepare('INSERT INTO themes (name, data) VALUES (?, ?)').run(t.name, JSON.stringify(t));
+    log(req.user.id, 'theme.create', t.name);
+    res.status(201).json(themeRow(db.prepare('SELECT * FROM themes WHERE id = ?').get(r.lastInsertRowid)));
+  });
+  app.put('/api/themes/:id', (req, res) => {
+    const t = cleanTheme(req.body);
+    if (!t) return res.status(400).json({ error: 'A theme needs a name' });
+    const r = db.prepare("UPDATE themes SET name = ?, data = ?, updated_at = datetime('now') WHERE id = ?").run(t.name, JSON.stringify(t), Number(req.params.id));
+    if (!r.changes) return res.status(404).json({ error: 'No such theme' });
+    log(req.user.id, 'theme.update', t.name);
+    res.json(themeRow(db.prepare('SELECT * FROM themes WHERE id = ?').get(Number(req.params.id))));
+  });
+  app.delete('/api/themes/:id', (req, res) => {
+    const key = 'custom:' + Number(req.params.id);
+    db.prepare('DELETE FROM themes WHERE id = ?').run(Number(req.params.id));
+    db.prepare("UPDATE church SET default_theme = 'preset:midnight' WHERE default_theme = ?").run(key);
+    db.prepare("UPDATE services SET theme = '' WHERE theme = ?").run(key);
+    log(req.user.id, 'theme.delete', key);
     res.json({ ok: true });
   });
   app.get('/api/outputs', (req, res) => res.json(db.prepare('SELECT id, name, token, ratio, background FROM outputs ORDER BY id').all()));
 
+  // ---- fonts (imported from Google Fonts) ----
+  app.get('/api/fonts', (req, res) => res.json(db.prepare('SELECT id, family FROM fonts ORDER BY family COLLATE NOCASE').all()));
+  app.post('/api/fonts', async (req, res) => {
+    try {
+      const requested = String(req.body.family || '').trim().replace(/\s+/g, ' ');
+      if (db.prepare('SELECT 1 FROM fonts WHERE family = ? COLLATE NOCASE').get(requested)) return res.status(409).json({ error: `“${requested}” is already imported.` });
+      if (db.prepare('SELECT COUNT(*) AS n FROM fonts').get().n >= 40) return res.status(400).json({ error: 'Font limit reached. Remove one first.' });
+      const f = await fonts.importGoogleFont(requested, { dir: fontDir, fetchImpl });
+      if (db.prepare('SELECT 1 FROM fonts WHERE family = ?').get(f.family)) return res.status(409).json({ error: `“${f.family}” is already imported.` });
+      const r = db.prepare('INSERT INTO fonts (family, css, files, added_by) VALUES (?, ?, ?, ?)').run(f.family, f.css, JSON.stringify(f.files), req.user.id);
+      log(req.user.id, 'font.import', f.family);
+      res.status(201).json({ id: Number(r.lastInsertRowid), family: f.family });
+    } catch (e) {
+      if (e instanceof fonts.FontError) return res.status(e.status).json({ error: e.message });
+      console.error(e); res.status(500).json({ error: 'Could not import that font.' });
+    }
+  });
+  app.delete('/api/fonts/:id', (req, res) => {
+    const row = db.prepare('SELECT * FROM fonts WHERE id = ?').get(Number(req.params.id));
+    if (!row) return res.status(404).json({ error: 'No such font' });
+    db.prepare('DELETE FROM fonts WHERE id = ?').run(row.id);
+    const still = new Set(db.prepare('SELECT files FROM fonts').all().flatMap((r) => JSON.parse(r.files)));
+    for (const f of JSON.parse(row.files)) if (!still.has(f)) fs.rm(path.join(fontDir, f), { force: true }, () => {});
+    log(req.user.id, 'font.delete', row.family);
+    res.json({ ok: true });
+  });
+
   // ---- songs ----
-  const songRow = (r) => ({ id: r.id, title: r.title, ccli: r.ccli, copyright: r.copyright, lyrics: r.lyrics, sections: JSON.parse(r.sections), updatedAt: r.updated_at });
+  const songRow = (r) => ({ id: r.id, title: r.title, ccli: r.ccli, copyright: r.copyright, lyrics: r.lyrics, sections: JSON.parse(r.sections), arrangement: JSON.parse(r.arrangement), perSlide: r.per_slide, updatedAt: r.updated_at });
+  const cleanArrangement = (a, n) => (Array.isArray(a) && a.length <= 200 ? a.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < n) : []);
+  const cleanPerSlide = (v) => { const n = Math.round(Number(v)); return n >= 1 && n <= 12 ? n : 4; };
   function cleanSections(sections) {
     if (!Array.isArray(sections) || sections.length > 200) return null;
     return sections.map((s) => ({ kind: str(s && s.kind, 20) || 'verse', label: str(s && s.label, 60), text: str(s && s.text, 4000) }));
@@ -149,16 +231,16 @@ function createApp(db) {
   app.post('/api/songs', (req, res) => {
     const title = str(req.body.title); const sections = cleanSections(req.body.sections);
     if (!title || !sections) return res.status(400).json({ error: 'Title and sections are required' });
-    const r = db.prepare('INSERT INTO songs (title, ccli, copyright, lyrics, sections) VALUES (?, ?, ?, ?, ?)')
-      .run(title, str(req.body.ccli, 30), str(req.body.copyright, 300), String(req.body.lyrics || '').slice(0, 20000), JSON.stringify(sections));
+    const r = db.prepare('INSERT INTO songs (title, ccli, copyright, lyrics, sections, arrangement, per_slide) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(title, str(req.body.ccli, 30), str(req.body.copyright, 300), String(req.body.lyrics || '').slice(0, 20000), JSON.stringify(sections), JSON.stringify(cleanArrangement(req.body.arrangement, sections.length)), cleanPerSlide(req.body.perSlide));
     log(req.user.id, 'song.create', title);
     res.status(201).json(songRow(db.prepare('SELECT * FROM songs WHERE id = ?').get(r.lastInsertRowid)));
   });
   app.put('/api/songs/:id', (req, res) => {
     const title = str(req.body.title); const sections = cleanSections(req.body.sections);
     if (!title || !sections) return res.status(400).json({ error: 'Title and sections are required' });
-    const r = db.prepare("UPDATE songs SET title=?, ccli=?, copyright=?, lyrics=?, sections=?, updated_at=datetime('now') WHERE id=?")
-      .run(title, str(req.body.ccli, 30), str(req.body.copyright, 300), String(req.body.lyrics || '').slice(0, 20000), JSON.stringify(sections), Number(req.params.id));
+    const r = db.prepare("UPDATE songs SET title=?, ccli=?, copyright=?, lyrics=?, sections=?, arrangement=?, per_slide=?, updated_at=datetime('now') WHERE id=?")
+      .run(title, str(req.body.ccli, 30), str(req.body.copyright, 300), String(req.body.lyrics || '').slice(0, 20000), JSON.stringify(sections), JSON.stringify(cleanArrangement(req.body.arrangement, sections.length)), cleanPerSlide(req.body.perSlide), Number(req.params.id));
     if (!r.changes) return res.status(404).json({ error: 'No such song' });
     log(req.user.id, 'song.update', title);
     res.json(songRow(db.prepare('SELECT * FROM songs WHERE id = ?').get(Number(req.params.id))));
@@ -179,6 +261,7 @@ function createApp(db) {
       type: GROUP_TYPES.includes(g && g.type) ? g.type : 'sermon',
       title: str(g && g.title, 200),
       songId: g && g.songId ? Number(g.songId) || null : null,
+      theme: str(g && g.theme, 40),
       notes: str(g && g.notes, 2000),
       slides: Array.isArray(g && g.slides) ? g.slides.slice(0, 500).map((s) => ({
         id: str(s && s.id, 40), text: str(s && s.text, 4000),
@@ -187,7 +270,7 @@ function createApp(db) {
     }));
   }
   const svcRow = (r, full = true) => ({
-    id: r.id, title: r.title, date: r.date, version: r.version, updatedAt: r.updated_at,
+    id: r.id, title: r.title, date: r.date, theme: r.theme, version: r.version, updatedAt: r.updated_at,
     ...(full ? { groups: JSON.parse(r.groups) } : {}),
   });
   app.get('/api/services', (req, res) =>
@@ -199,8 +282,8 @@ function createApp(db) {
       const src = db.prepare('SELECT groups FROM services WHERE id = ?').get(Number(req.body.copyFrom));
       if (src) groups = JSON.parse(src.groups);
     }
-    const r = db.prepare('INSERT INTO services (title, date, groups, updated_by) VALUES (?, ?, ?, ?)')
-      .run(title, str(req.body.date, 10), JSON.stringify(groups), req.user.id);
+    const r = db.prepare('INSERT INTO services (title, date, groups, theme, updated_by) VALUES (?, ?, ?, ?, ?)')
+      .run(title, str(req.body.date, 10), JSON.stringify(groups), str(req.body.theme, 40), req.user.id);
     db.prepare('INSERT INTO service_versions (service_id, version, title, groups, saved_by) VALUES (?, 1, ?, ?, ?)')
       .run(r.lastInsertRowid, title, JSON.stringify(groups), req.user.id);
     log(req.user.id, 'service.create', title);
@@ -222,8 +305,8 @@ function createApp(db) {
     }
     const title = str(req.body.title) || cur.title;
     const next = cur.version + 1;
-    db.prepare("UPDATE services SET title=?, date=?, groups=?, version=?, updated_at=datetime('now'), updated_by=? WHERE id=?")
-      .run(title, str(req.body.date, 10), JSON.stringify(groups), next, req.user.id, id);
+    db.prepare("UPDATE services SET title=?, date=?, groups=?, theme=?, version=?, updated_at=datetime('now'), updated_by=? WHERE id=?")
+      .run(title, str(req.body.date, 10), JSON.stringify(groups), str(req.body.theme, 40), next, req.user.id, id);
     db.prepare('INSERT INTO service_versions (service_id, version, title, groups, saved_by) VALUES (?, ?, ?, ?, ?)')
       .run(id, next, title, JSON.stringify(groups), req.user.id);
     // keep history bounded: newest 100 per service
@@ -321,7 +404,7 @@ function attachLive(server, db) {
 
 function start({ port = Number(process.env.PORT) || 3000, dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'worship.db') } = {}) {
   const db = openDb(dbFile);
-  const app = createApp(db);
+  const app = createApp(db, { fontDir: path.join(path.dirname(dbFile === ':memory:' ? os.tmpdir() + '/x' : dbFile), 'fonts') });
   const server = http.createServer(app);
   attachLive(server, db);
   return new Promise((resolve) => server.listen(port, () => resolve({ server, db, port: server.address().port })));

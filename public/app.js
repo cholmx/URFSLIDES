@@ -1,11 +1,11 @@
-import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, flattenService, fitText, DEFAULT_THEME } from '/lib.mjs';
+import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const root = document.getElementById('app');
 const clientId = uid();
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
 
 const S = {
-  user: null, church: { name: 'My Church' }, outputs: [], songs: [], services: [],
+  user: null, church: { name: 'My Church', defaultTheme: 'preset:midnight' }, outputs: [], songs: [], services: [], themes: [], fonts: [],
   svc: null, view: 'home', itemId: null, songQuery: '',
   live: { groupId: null, slideId: null, mode: 'slide' }, frozen: false, history: [], n: 0,
   wsOpen: false, online: true, saveState: 'saved', conflict: null, thumb: 220, lastSeen: 0,
@@ -20,6 +20,8 @@ const P = {
   play: '<path d="M7 4.5v15l13-7.5z" class="s"/>', display: '<rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/>',
   music: '<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="16" r="2.5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3 6"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
+  warn: '<path d="M12 4l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
 };
 const GLYPH = { '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
 function icon(name) {
@@ -99,7 +101,9 @@ async function promptText(title, label, value = '') {
 // ---------- helpers ----------
 const groupById = (id) => S.svc && S.svc.groups.find((g) => g.id === id);
 const curGroup = () => groupById(S.itemId);
-const theme = () => DEFAULT_THEME;
+const allThemes = () => [...PRESET_THEMES, ...S.themes];
+const themeById = (id) => resolveThemeById(id, S.themes);
+function resolveTheme(g) { return (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME; }
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s.endsWith('Z') ? '' : 'Z')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
 
 // ---------- boot ----------
@@ -121,8 +125,9 @@ async function boot() {
 }
 
 async function loadData() {
-  const [songs, services, outputs] = await Promise.all([cachedGet('/songs', 'songs'), cachedGet('/services', 'services'), cachedGet('/outputs', 'outputs')]);
-  S.songs = songs; S.services = services; S.outputs = outputs;
+  const [songs, services, outputs, themes, fonts] = await Promise.all([cachedGet('/songs', 'songs'), cachedGet('/services', 'services'), cachedGet('/outputs', 'outputs'), cachedGet('/themes', 'themes'), cachedGet('/fonts', 'fonts')]);
+  S.songs = songs; S.services = services; S.outputs = outputs; S.themes = themes; S.fonts = fonts;
+  warmFonts();
   // pre-cache every service for offline use
   if (S.online) for (const s of services.slice(0, 12)) api('/services/' + s.id).then((d) => cache.set('svc_' + s.id, d)).catch(() => {});
   const last = cache.get('open_service');
@@ -163,7 +168,7 @@ function renderMain() {
   const shell = h('div', { class: 'shell' },
     (() => { $side = h('div', { class: 'side' }); return $side; })(),
     h('div', { class: 'topbar' },
-      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs')),
+      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
       h('button', { class: 'btn small', onclick: showOutputs }, icon('display'), 'Output'),
@@ -202,6 +207,7 @@ function renderSide() {
     svc && h('div', { class: 'svc-tools' },
       h('button', { class: 'icon', title: 'Add item', text: '＋', onclick: addItemDialog }),
       h('button', { class: 'icon', title: 'Rename service', text: '✎', onclick: renameService }),
+      h('button', { class: 'icon', title: 'Service theme', onclick: () => pickTheme(null) }, icon('palette')),
       h('button', { class: 'icon', title: 'Version history', text: '↺', onclick: showHistory }))));
   const list = h('div', { class: 'items' });
   if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
@@ -247,6 +253,7 @@ function sortable(el, container, onMove) {
 // ----- center -----
 function renderCenter() {
   if (S.view === 'songs') return renderSongs();
+  if (S.view === 'themes') return renderThemes();
   if (S.view === 'item' && curGroup()) return renderItem();
   S.view = 'home'; renderHome();
 }
@@ -283,6 +290,9 @@ function renderItem() {
     h('div', { class: 'view-head' },
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
       h('span', { class: 'sub', text: t.label }),
+      g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Update from song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) }),
+      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides'),
+      h('button', { class: 'btn small', onclick: () => pickTheme(g) }, icon('palette'), 'Theme'),
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     notes, grid].filter(Boolean));
   fitAll();
@@ -298,9 +308,10 @@ function slideCard(g, s, i) {
       h('button', { class: 'icon', title: 'Edit', text: '✎', onclick: (e) => { e.stopPropagation(); editSlide(g, s); } }),
       h('button', { class: 'icon', title: 'Duplicate', text: '⧉', onclick: (e) => { e.stopPropagation(); g.slides.splice(i + 1, 0, { ...s, id: uid() }); touch(); renderCenter(); renderSide(); } }),
       h('button', { class: 'icon', title: 'Delete', text: '✕', onclick: (e) => { e.stopPropagation(); g.slides.splice(i, 1); touch(); renderCenter(); renderSide(); } })),
-    h('div', { class: 'thumb', style: `background:${theme().bg};color:${theme().color}` },
+    h('div', { class: 'thumb' },
       h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text })), badge && h('span', { class: 'bdg', style: `color:${isSong ? color : '#fff'}`, text: badge })));
   if (S.live.slideId === s.id && S.live.mode !== undefined) card.classList.toggle('live', true);
+  const th = card.querySelector('.thumb'); applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g));
   card.dataset.kindcolor = color;
   sortable(card, card.parentNode || document.body, (from, to) => {
     const a = g.slides.findIndex((x) => x.id === from), b = g.slides.findIndex((x) => x.id === to);
@@ -308,7 +319,15 @@ function slideCard(g, s, i) {
   });
   return card;
 }
-const fitAll = () => requestAnimationFrame(() => document.querySelectorAll('.slide .thumb').forEach((t) => { const txt = t.querySelector('.txt'); if (txt) fitText(t.querySelector('.box'), txt, { min: 6, max: 60 }); }));
+const fitAll = () => requestAnimationFrame(() => document.querySelectorAll('.slide .thumb').forEach((t) => {
+  const txt = t.querySelector('.txt'); if (!txt) return;
+  const box = t.querySelector('.box'); const size = fitText(box, txt, { min: 6, max: 60 });
+  const small = size > 0 && box.clientHeight > 0 && size / box.clientHeight < 0.085; // roughly 10+ lines: too small to read from the back
+  let w = t.querySelector('.warnb');
+  if (small && !w) { w = h('span', { class: 'warnb', title: 'A lot of text — it will be small on screen. Consider splitting this slide.' }, icon('warn')); t.append(w); }
+  if (!small && w) w.remove();
+}));
+const fitPreviews = () => requestAnimationFrame(() => document.querySelectorAll('.tprev').forEach((el) => fitText(el.querySelector('.box'), el.querySelector('.txt'), { min: 6, max: 56 })));
 
 // ---------- songs view ----------
 function renderSongs() {
@@ -333,21 +352,45 @@ async function songDialog(song) {
     title: h('input', { type: 'text', value: song ? song.title : '', placeholder: 'Song title' }),
     ccli: h('input', { type: 'text', value: song ? song.ccli : '', placeholder: 'CCLI song number (optional)' }),
     copy: h('input', { type: 'text', value: song ? song.copyright : '', placeholder: 'Copyright line (optional)' }),
-    lyrics: h('textarea', { rows: 12, placeholder: 'Paste lyrics. Separate sections with a blank line.\nStart a section with a label like “Verse 1”, “Chorus” or “Bridge”.\nWrite just “Chorus” later to repeat it.', value: song ? song.lyrics : '' }),
+    per: h('select', {}, [2, 3, 4, 5, 6, 8].map((n) => h('option', { value: n, text: n + ' lines', selected: n === ((song && song.perSlide) || 4) }))),
+    lyrics: h('textarea', { rows: 11, placeholder: 'Paste lyrics. Separate sections with a blank line.\nStart a section with a label like “Verse 1”, “Chorus” or “Bridge”.\nWrite just “Chorus” later to repeat it.', value: song ? song.lyrics : '' }),
   };
-  const summary = h('div', { class: 'sections' });
-  const upd = () => { summary.replaceChildren(...parseLyrics(f.lyrics.value).map((s) => h('span', { class: 'chip', style: `color:${kindColor(s.kind)}`, text: s.label }))); };
-  f.lyrics.addEventListener('input', upd); upd();
+  let sections = parseLyrics(f.lyrics.value);
+  let arr = ((song && song.arrangement && song.arrangement.length) ? song.arrangement : sections.map((_, i) => i)).map((idx) => ({ id: uid(), idx }));
+  const arrBox = h('div', { class: 'sections arr' }), palette = h('div', { class: 'sections' });
+  const isIdentity = () => arr.length === sections.length && arr.every((a, i) => a.idx === i);
+  const chip = (sec, extra = {}) => h('span', { class: 'chip', style: `color:${kindColor(sec.kind)}`, ...extra }, sec.label);
+  function draw() {
+    arrBox.replaceChildren(...arr.map((a) => {
+      const sec = sections[a.idx]; if (!sec) return null;
+      const el = h('span', { class: 'chip drag', draggable: true, dataset: { id: a.id }, style: `color:${kindColor(sec.kind)}`, title: 'Drag to reorder' }, sec.label,
+        h('button', { class: 'chipx', type: 'button', title: 'Remove', onclick: () => { arr = arr.filter((x) => x.id !== a.id); draw(); } }, '×'));
+      sortable(el, arrBox, (from, to) => { const i = arr.findIndex((x) => x.id === from), j = arr.findIndex((x) => x.id === to); arr.splice(j, 0, arr.splice(i, 1)[0]); draw(); });
+      return el;
+    }).filter(Boolean));
+    if (!arr.length) arrBox.append(h('span', { class: 'sub', text: 'Nothing yet — tap a section below.' }));
+    palette.replaceChildren(...sections.map((sec, i) => h('button', { class: 'chip add', type: 'button', style: `color:${kindColor(sec.kind)}`, title: 'Add to arrangement', onclick: () => { arr.push({ id: uid(), idx: i }); draw(); } }, '+ ' + sec.label)));
+  }
+  f.lyrics.addEventListener('input', () => {
+    const wasIdentity = isIdentity();
+    sections = parseLyrics(f.lyrics.value);
+    arr = wasIdentity ? sections.map((_, i) => ({ id: uid(), idx: i })) : arr.filter((a) => a.idx < sections.length);
+    draw();
+  });
+  draw();
   const err = h('div', { class: 'err' });
-  const body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(560px,86vw)' },
-    h('label', { class: 'f' }, 'Title', f.title), h('div', { style: 'display:grid;grid-template-columns:1fr 2fr;gap:10px' }, h('label', { class: 'f' }, 'CCLI #', f.ccli), h('label', { class: 'f' }, 'Copyright', f.copy)),
-    h('label', { class: 'f' }, 'Lyrics', f.lyrics), h('div', { class: 'sub', text: 'Detected sections:' }), summary, err);
+  const body = h('div', { style: 'display:flex;flex-direction:column;gap:14px;min-width:min(600px,86vw)' },
+    h('label', { class: 'f' }, 'Title', f.title),
+    h('div', { style: 'display:grid;grid-template-columns:1fr 2fr 1fr;gap:10px' }, h('label', { class: 'f' }, 'CCLI #', f.ccli), h('label', { class: 'f' }, 'Copyright', f.copy), h('label', { class: 'f' }, 'Per slide', f.per)),
+    h('label', { class: 'f' }, 'Lyrics', f.lyrics),
+    h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Arrangement — the order this song plays (drag to reorder, × to remove)' }), arrBox),
+    h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Add a section' }), palette), err);
   const btns = [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', action: async () => {
-    const sections = parseLyrics(f.lyrics.value);
     if (!f.title.value.trim()) { err.textContent = 'Please enter a title.'; return false; }
     if (!sections.length) { err.textContent = 'Add some lyrics first.'; return false; }
+    if (!arr.length) { err.textContent = 'The arrangement is empty. Add at least one section.'; return false; }
     try {
-      const payload = { title: f.title.value, ccli: f.ccli.value, copyright: f.copy.value, lyrics: f.lyrics.value, sections };
+      const payload = { title: f.title.value, ccli: f.ccli.value, copyright: f.copy.value, lyrics: f.lyrics.value, sections, arrangement: arr.map((a) => a.idx), perSlide: Number(f.per.value) };
       const saved = song ? await api('/songs/' + song.id, { method: 'PUT', body: payload }) : await api('/songs', { method: 'POST', body: payload });
       S.songs = song ? S.songs.map((x) => (x.id === saved.id ? saved : x)) : [...S.songs, saved];
       S.songs.sort((a, b) => a.title.localeCompare(b.title)); cache.set('songs', S.songs);
@@ -360,7 +403,7 @@ async function songDialog(song) {
 
 function addSongToService(song) {
   if (!S.svc) return toast('Open a service first');
-  const g = { id: uid(), type: 'song', title: song.title, songId: song.id, notes: '', slides: sectionsToSlides(song.sections) };
+  const g = { id: uid(), type: 'song', title: song.title, songId: song.id, notes: '', slides: sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement) };
   S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); toast(`Added “${song.title}”`);
 }
 
@@ -372,7 +415,7 @@ async function openService(id, { quiet } = {}) {
   const pend = cache.get('pending_' + id);
   S.svc = data; S.conflict = null; S.saveState = 'saved';
   if (pend) { // unsynced edits from a previous visit
-    S.svc = { ...data, title: pend.title, date: pend.date, groups: pend.groups, version: pend.baseVersion };
+    S.svc = { ...data, title: pend.title, date: pend.date, groups: pend.groups, theme: pend.theme ?? data.theme, version: pend.baseVersion };
     S.saveState = 'offline'; S.dirty = true; retrySave();
   }
   cache.set('open_service', id);
@@ -382,20 +425,20 @@ async function openService(id, { quiet } = {}) {
 
 function touch() { // mark edited -> autosave
   S.saveState = 'unsaved'; S.dirty = true; updateStatus();
-  cache.set('pending_' + S.svc.id, { title: S.svc.title, date: S.svc.date, groups: S.svc.groups, baseVersion: S.svc.version });
+  cache.set('pending_' + S.svc.id, { title: S.svc.title, date: S.svc.date, groups: S.svc.groups, theme: S.svc.theme || '', baseVersion: S.svc.version });
   clearTimeout(touch.t); touch.t = setTimeout(retrySave, 600);
 }
 let saving = false;
 async function retrySave() {
   if (!S.svc || !S.dirty || saving || S.conflict) return;
   saving = true; const svc = S.svc;
-  const snapshot = JSON.stringify([svc.title, svc.date, svc.groups]);
+  const snapshot = JSON.stringify([svc.title, svc.date, svc.groups, svc.theme]);
   try {
-    const r = await api('/services/' + svc.id, { method: 'PUT', body: { title: svc.title, date: svc.date, groups: svc.groups, baseVersion: svc.version } });
+    const r = await api('/services/' + svc.id, { method: 'PUT', body: { title: svc.title, date: svc.date, groups: svc.groups, theme: svc.theme || '', baseVersion: svc.version } });
     if (S.svc === svc) {
       svc.version = r.version; svc.updatedAt = r.updatedAt;
-      if (snapshot === JSON.stringify([svc.title, svc.date, svc.groups])) { S.dirty = false; S.saveState = 'saved'; cache.del('pending_' + svc.id); }
-      else { cache.set('pending_' + svc.id, { title: svc.title, date: svc.date, groups: svc.groups, baseVersion: svc.version }); setTimeout(retrySave, 100); }
+      if (snapshot === JSON.stringify([svc.title, svc.date, svc.groups, svc.theme])) { S.dirty = false; S.saveState = 'saved'; cache.del('pending_' + svc.id); }
+      else { cache.set('pending_' + svc.id, { title: svc.title, date: svc.date, groups: svc.groups, theme: svc.theme || '', baseVersion: svc.version }); setTimeout(retrySave, 100); }
       cache.set('svc_' + svc.id, { ...r, groups: JSON.parse(snapshot)[2], title: svc.title });
       const row = S.services.find((x) => x.id === svc.id); if (row) { row.title = svc.title; row.updatedAt = r.updatedAt; row.version = r.version; }
     }
@@ -485,6 +528,188 @@ async function editSlide(g, s) {
   if (S.live.slideId === slide.id) publish(); // fix a typo on the live slide without interruption
 }
 
+// ---------- fonts (imported from Google Fonts, stored on our server) ----------
+function bustFonts() { return new Promise((res) => { const l = document.getElementById('fontcss'); l.onload = l.onerror = () => res(); l.href = '/fonts.css?v=' + Date.now(); }); }
+async function loadFamily(family) { try { await Promise.race([document.fonts.load(`600 40px "${family}"`), new Promise((r) => setTimeout(r, 4000))]); } catch { /* ignore */ } }
+// Pre-download every imported font file so the service works offline (the service worker keeps them).
+async function warmFonts() {
+  if (!S.online) return;
+  try { const css = await (await fetch('/fonts.css')).text(); for (const m of css.matchAll(/url\((\/fonts\/[a-f0-9]+\.woff2)\)/g)) fetch(m[1]).catch(() => {}); } catch { /* offline */ }
+}
+document.fonts && document.fonts.addEventListener('loadingdone', () => { if (S.user) { fitAll(); fitPreviews(); refreshLive(); } });
+
+async function importFontDialog() {
+  const name = h('input', { type: 'text', placeholder: 'e.g. Montserrat, Lora, Oswald' });
+  const msg = h('div', { class: 'sub' }), err = h('div', { class: 'err' });
+  return modal('Import a Google font', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(440px,86vw)' },
+    h('label', { class: 'f' }, 'Font name', name),
+    h('div', { class: 'sub', text: 'Type the name exactly as it appears on fonts.google.com. The font is downloaded once and stored with your church’s data, so it works offline and on every output.' }), msg, err),
+  [{ label: 'Cancel', value: null }, { label: 'Import', cls: 'primary', action: async () => {
+    err.textContent = ''; if (!name.value.trim()) { err.textContent = 'Enter a font name.'; return false; }
+    msg.textContent = 'Downloading…';
+    try {
+      const f = await api('/fonts', { method: 'POST', body: { family: name.value } });
+      S.fonts.push(f); S.fonts.sort((a, b) => a.family.localeCompare(b.family)); cache.set('fonts', S.fonts);
+      await bustFonts(); await loadFamily(f.family); warmFonts();
+      return f;
+    } catch (e) { msg.textContent = ''; err.textContent = e.offline ? 'You are offline. Fonts can be imported when you are connected.' : e.message; return false; }
+  } }]);
+}
+async function removeFont(f) {
+  if (!(await confirmBox(`Remove the font “${f.family}”? Themes that use it will show the default font instead.`, 'Remove'))) return;
+  try { await api('/fonts/' + f.id, { method: 'DELETE' }); } catch (e) { return toast(e.message); }
+  S.fonts = S.fonts.filter((x) => x.id !== f.id); cache.set('fonts', S.fonts); await bustFonts(); renderCenter(); fitPreviews(); refreshLive();
+}
+
+// ---------- themes ----------
+function themePreview(t, text = 'Amazing grace\nhow sweet the sound') {
+  const txt = h('div', { class: 'txt', text }); const box = h('div', { class: 'box' }, txt);
+  const el = h('div', { class: 'screen tprev' }, box);
+  applyTheme(el, box, txt, t);
+  return el;
+}
+function themeCard(t, { selected, onclick, badge } = {}) {
+  return h('div', { class: 'tcard' + (selected ? ' sel' : ''), onclick }, themePreview(t),
+    h('div', { class: 'tname' }, h('span', { text: t.name }), badge && h('span', { class: 'sub', text: badge })));
+}
+function pickTheme(g) {
+  const cur = g ? g.theme : S.svc.theme;
+  const inherited = g ? (themeById(S.svc.theme) || themeById(S.church.defaultTheme)) : themeById(S.church.defaultTheme);
+  const grid = h('div', { class: 'tgrid' },
+    h('div', { class: 'tcard' + (!cur ? ' sel' : ''), onclick: (e) => choose('', e) }, themePreview(inherited || DEFAULT_THEME), h('div', { class: 'tname' }, h('span', { text: g ? 'Same as service' : 'Church default' }), h('span', { class: 'sub', text: inherited ? inherited.name : '' }))),
+    ...allThemes().map((t) => themeCard(t, { selected: cur === t.id, onclick: (e) => choose(t.id, e) })));
+  function choose(id, e) {
+    if (g) g.theme = id; else S.svc.theme = id;
+    touch(); e.target.closest('dialog').close(); renderMain();
+  }
+  modal(g ? `Theme for “${g.title || GROUP_TYPES[g.type].label}”` : 'Theme for this service', h('div', { style: 'min-width:min(720px,88vw)' }, grid), [{ label: 'Close', value: null }]);
+  fitPreviews();
+}
+
+function renderThemes() {
+  const def = S.church.defaultTheme;
+  $main.replaceChildren(
+    h('div', { class: 'view-head' }, h('h2', { text: 'Themes' }), h('button', { class: 'btn primary', onclick: () => themeEditor(null) }, icon('plus'), 'New theme')),
+    h('div', { class: 'sub', style: 'margin:-8px 0 18px', text: 'A theme controls the look of every slide. Set one as the church default, then override it for a service or a single item.' }),
+    h('h3', { class: 'section', style: 'margin-top:8px', text: 'Presets' }),
+    h('div', { class: 'tgrid' }, PRESET_THEMES.map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) }))),
+    h('h3', { class: 'section', text: 'Your themes' }),
+    S.themes.length ? h('div', { class: 'tgrid' }, S.themes.map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) })))
+      : h('div', { class: 'empty', text: 'No custom themes yet. Open a preset to make your own version.' }),
+    h('div', { class: 'view-head', style: 'margin-top:34px;margin-bottom:10px' }, h('h3', { class: 'section', style: 'margin:0;flex:1', text: 'Fonts' }),
+      h('button', { class: 'btn small', onclick: async () => { const f = await importFontDialog(); if (f) renderCenter(); } }, icon('plus'), 'Import from Google Fonts')),
+    S.fonts.length ? h('table', { class: 'list' }, h('tbody', {}, S.fonts.map((f) => h('tr', {},
+      h('td', { style: `font-family:"${f.family}",system-ui;font-size:20px;font-weight:600`, text: f.family }),
+      h('td', { class: 'sub', text: 'Imported from Google Fonts' }),
+      h('td', { style: 'text-align:right' }, h('button', { class: 'icon', title: 'Remove', text: '🗑', onclick: () => removeFont(f) }))))))
+      : h('div', { class: 'empty', text: 'Built-in fonts: Modern, Classic, Impact, Light. Import any Google font to use it in a theme.' }));
+  fitPreviews();
+}
+
+async function themeEditor(base) {
+  const isPreset = !!(base && base.preset);
+  const editing = base && !isPreset ? base : null;
+  const t = { ...THEME_BASE, ...(base || {}) };
+  if (isPreset || !base) t.name = isPreset ? base.name + ' copy' : 'My theme';
+  const prev = themePreview(t, 'Amazing grace\nhow sweet the sound\nThat saved a wretch like me');
+  const redraw = () => { applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), t); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
+  const bind = (key, el, parse = (v) => v) => { el.addEventListener('input', () => { t[key] = parse(el.type === 'checkbox' ? el.checked : el.value); redraw(); sync(); }); return el; };
+  const name = h('input', { type: 'text', value: t.name, oninput: (e) => { t.name = e.target.value; } });
+  const type = bind('type', h('select', {}, h('option', { value: 'gradient', text: 'Gradient', selected: t.type === 'gradient' }), h('option', { value: 'solid', text: 'Solid color', selected: t.type === 'solid' })));
+  const c1 = bind('c1', h('input', { type: 'color', value: t.c1 })), c2 = bind('c2', h('input', { type: 'color', value: t.c2 }));
+  const angle = bind('angle', h('input', { type: 'range', min: 0, max: 360, value: t.angle }), Number);
+  const color = bind('color', h('input', { type: 'color', value: t.color }));
+  const font = h('select', {});
+  const fillFont = () => {
+    const known = new Set(S.fonts.map((f) => 'gf:' + f.family));
+    font.replaceChildren(...Object.entries(FONTS).map(([k, v]) => h('option', { value: k, text: v.label })),
+      h('optgroup', { label: 'Google Fonts' }, ...S.fonts.map((f) => h('option', { value: 'gf:' + f.family, text: f.family })), ...(t.font.startsWith('gf:') && !known.has(t.font) ? [h('option', { value: t.font, text: t.font.slice(3) + ' (not installed)' })] : [])),
+      h('option', { value: '__import', text: 'Import from Google Fonts…' }));
+    font.value = t.font;
+  };
+  fillFont();
+  font.addEventListener('change', async () => {
+    if (font.value === '__import') { const f = await importFontDialog(); if (f) t.font = 'gf:' + f.family; fillFont(); }
+    else t.font = font.value;
+    redraw(); requestAnimationFrame(redraw);
+  });
+  const weight = bind('weight', h('select', {}, [[300, 'Light'], [400, 'Regular'], [600, 'Semibold'], [700, 'Bold'], [800, 'Extra bold']].map(([v, l]) => h('option', { value: v, text: l, selected: t.weight === v }))), Number);
+  const upper = bind('uppercase', h('input', { type: 'checkbox', checked: t.uppercase }));
+  const shadow = bind('shadow', h('input', { type: 'checkbox', checked: t.shadow }));
+  const align = bind('align', h('select', {}, ['left', 'center', 'right'].map((v) => h('option', { value: v, text: v[0].toUpperCase() + v.slice(1), selected: t.align === v }))));
+  const valign = bind('valign', h('select', {}, [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']].map(([v, l]) => h('option', { value: v, text: l, selected: t.valign === v }))));
+  const margin = bind('margin', h('input', { type: 'range', min: 2, max: 20, value: t.margin }), Number);
+  const gradOnly = [c2, angle].map((el) => el.closest ? el : el);
+  const rowC2 = h('label', { class: 'f' }, 'Second color', c2), rowAngle = h('label', { class: 'f' }, 'Angle', angle);
+  function sync() { rowC2.style.display = rowAngle.style.display = t.type === 'gradient' ? '' : 'none'; }
+  sync(); void gradOnly;
+  const err = h('div', { class: 'err' });
+  const body = h('div', { class: 'ed' },
+    h('div', { class: 'edprev' }, prev, h('div', { class: 'sub', style: 'margin-top:8px', text: 'Live preview' })),
+    h('div', { class: 'edform' },
+      h('label', { class: 'f' }, 'Name', name),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Background', type), h('label', { class: 'f' }, 'Color', c1)),
+      h('div', { class: 'row2' }, rowC2, rowAngle),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text color', color), h('label', { class: 'f' }, 'Font', font)),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Weight', weight), h('label', { class: 'f' }, 'Margin', margin)),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
+      h('div', { class: 'row2' }, h('label', { class: 'chk' }, upper, ' ALL CAPS'), h('label', { class: 'chk' }, shadow, ' Text shadow')), err));
+  const buttons = [{ label: 'Close', value: null }];
+  if (editing) buttons.unshift({ label: 'Delete', cls: 'danger', action: async () => {
+    if (!(await confirmBox(`Delete the theme “${editing.name}”? Services using it fall back to the church default.`))) return false;
+    try { await api('/themes/' + editing.id.split(':')[1], { method: 'DELETE' }); } catch (e) { err.textContent = e.message; return false; }
+    S.themes = S.themes.filter((x) => x.id !== editing.id); cache.set('themes', S.themes);
+    if (S.church.defaultTheme === editing.id) S.church.defaultTheme = 'preset:midnight';
+    if (S.svc && S.svc.theme === editing.id) S.svc.theme = '';
+    if (S.svc) S.svc.groups.forEach((g) => { if (g.theme === editing.id) g.theme = ''; });
+    return true;
+  } });
+  buttons.push({ label: 'Use as church default', action: async () => {
+    const saved = await saveTheme(); if (!saved) return false;
+    try { await api('/church', { method: 'PUT', body: { defaultTheme: saved.id } }); S.church.defaultTheme = saved.id; const st = cache.get('status'); if (st) { st.church.defaultTheme = saved.id; cache.set('status', st); } } catch (e) { err.textContent = e.message; return false; }
+    return saved;
+  } });
+  buttons.push({ label: editing ? 'Save' : 'Save as new theme', cls: 'primary', action: async () => (await saveTheme()) || false });
+  async function saveTheme() {
+    if (!t.name.trim()) { err.textContent = 'Please name this theme.'; return null; }
+    const payload = { ...t }; delete payload.id; delete payload.preset;
+    try {
+      const saved = editing ? await api('/themes/' + editing.id.split(':')[1], { method: 'PUT', body: payload }) : await api('/themes', { method: 'POST', body: payload });
+      S.themes = editing ? S.themes.map((x) => (x.id === saved.id ? saved : x)) : [...S.themes, saved];
+      cache.set('themes', S.themes); return saved;
+    } catch (e) { err.textContent = e.offline ? 'Themes can be saved when you are back online.' : e.message; return null; }
+  }
+  const r = await modal(editing ? 'Edit theme' : isPreset ? 'Customize preset' : 'New theme', body, buttons);
+  if (r !== null) { renderMain(); }
+}
+const redrawAll = () => { renderSide(); renderCenter(); refreshLive(); };
+
+// ---------- song refresh + paste-and-go ----------
+async function refreshFromSong(g) {
+  const song = S.songs.find((x) => x.id === g.songId);
+  if (!song) return toast('That song is no longer in the library');
+  if (!(await confirmBox('Rebuild these slides from the library version? Any edits you made to this item’s slides will be replaced.', 'Rebuild'))) return;
+  const oldIdx = g.slides.findIndex((x) => x.id === S.live.slideId);
+  g.slides = sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement); g.title = song.title;
+  if (S.live.groupId === g.id) { S.live.slideId = g.slides[Math.min(Math.max(oldIdx, 0), g.slides.length - 1)].id; publish(); }
+  touch(); renderMain(); toast('Slides rebuilt from the library');
+}
+
+async function pasteSlides(g) {
+  const text = h('textarea', { rows: 10, placeholder: 'Paste your text here — a sermon outline, quotes, announcements…' });
+  const mode = h('select', {}, h('option', { value: 'blank', text: 'New slide at each blank line' }), h('option', { value: 'line', text: 'One slide per line' }), ...[2, 3, 4].map((n) => h('option', { value: n, text: `Every ${n} lines` })));
+  const count = h('div', { class: 'sub' });
+  const parse = () => textToSlides(text.value, /^\d+$/.test(mode.value) ? Number(mode.value) : mode.value);
+  const upd = () => { const n = parse().length; count.textContent = n ? `${n} slide${n === 1 ? '' : 's'} will be added` : ''; };
+  text.addEventListener('input', upd); mode.addEventListener('change', upd);
+  const r = await modal('Paste slides', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(560px,86vw)' }, h('label', { class: 'f' }, 'Text', text), h('label', { class: 'f' }, 'Split', mode), count),
+    [{ label: 'Cancel', value: null }, { label: 'Add slides', cls: 'primary', action: () => (parse().length ? true : false) }]);
+  if (!r) return;
+  const slides = parse();
+  if (g.slides.length === 1 && !g.slides[0].text.trim()) g.slides = slides; else g.slides.push(...slides);
+  touch(); renderMain(); toast(`${slides.length} slide${slides.length === 1 ? '' : 's'} added`);
+}
+
 // ---------- live engine ----------
 function currentRef() { return S.live.groupId && S.svc ? flattenService(S.svc.groups).find((x) => x.slide.id === S.live.slideId) : null; }
 function goLive(groupId, slideId, { noHistory } = {}) {
@@ -509,7 +734,7 @@ function toggleFreeze() { S.frozen = !S.frozen; if (!S.frozen) publish(); refres
 function payload() {
   const cur = currentRef(); const flat = S.svc ? flattenService(S.svc.groups) : [];
   const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id); const nxt = idx >= 0 ? flat[idx + 1] : null;
-  return { by: clientId, n: ++S.n, mode: S.live.mode, church: S.church.name, theme: theme(),
+  return { by: clientId, n: ++S.n, mode: S.live.mode, church: S.church.name, theme: resolveTheme(cur && cur.group),
     slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label } : null,
     next: nxt ? { text: nxt.slide.text } : null,
     ref: S.svc && cur ? { serviceId: S.svc.id, groupId: cur.group.id, slideId: cur.slide.id } : null };
@@ -526,8 +751,9 @@ function refreshLive() {
   const scr = document.getElementById('livescreen'); if (!scr) return;
   const cur = currentRef(); const txt = document.getElementById('livetxt');
   const badge = document.getElementById('livebadge');
-  scr.style.background = S.live.mode === 'slide' && cur ? theme().bg : '#000';
-  scr.style.color = theme().color;
+  const lt = resolveTheme(cur && cur.group);
+  applyTheme(scr, scr.querySelector('.box'), txt, lt, { background: false });
+  scr.style.background = S.live.mode === 'slide' && cur ? themeCss(lt).background : '#000';
   txt.textContent = S.live.mode === 'logo' ? S.church.name : S.live.mode === 'blank' || !cur ? '' : cur.slide.text;
   badge.textContent = S.frozen ? '❄ FROZEN' : S.live.mode === 'blank' ? 'BLANK' : S.live.mode === 'logo' ? 'LOGO' : cur ? 'LIVE' : '';
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
