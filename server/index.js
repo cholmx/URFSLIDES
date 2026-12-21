@@ -8,6 +8,9 @@ const { openDb } = require('./db');
 const auth = require('./auth');
 const { cleanTheme } = require('./theme');
 const fonts = require('./fonts');
+const bible = require('./bible');
+const { parseBible } = require('./bible-import');
+const mediaLib = require('./media');
 const fs = require('node:fs');
 const os = require('node:os');
 
@@ -15,12 +18,14 @@ const COOKIE = 'wp_session';
 const MAX_GROUPS_JSON = 2 * 1024 * 1024;
 
 function createApp(db, opts = {}) {
+  const mediaDir = opts.mediaDir || path.join(os.tmpdir(), 'wp-media-' + process.pid);
   const fontDir = opts.fontDir || path.join(os.tmpdir(), 'wp-fonts-' + process.pid);
   const fetchImpl = opts.fetchImpl || fetch;
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
-  app.use(express.json({ limit: '3mb' }));
+  const smallJson = express.json({ limit: '3mb' }), bigJson = express.json({ limit: '25mb' });
+  app.use((req, res, next) => (req.path === '/api/bible/import' ? bigJson : smallJson)(req, res, next));
   app.use(cookieParser());
   app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -107,6 +112,14 @@ function createApp(db, opts = {}) {
     const f = path.join(fontDir, req.params.file);
     if (!fs.existsSync(f)) return res.status(404).end();
     res.type('font/woff2').set('Cache-Control', 'public, max-age=31536000, immutable').sendFile(f);
+  });
+
+  // Uploaded media is served publicly by its content hash (the projector page has no login). Supports Range for video.
+  app.get('/media/:file', (req, res) => {
+    if (!mediaLib.FILE_RE.test(req.params.file)) return res.status(404).end();
+    const f = path.join(mediaDir, req.params.file);
+    if (!fs.existsSync(f)) return res.status(404).end();
+    res.type(mediaLib.MIME[req.params.file.split('.').pop()]).set('Cache-Control', 'public, max-age=31536000, immutable').sendFile(f);
   });
 
   app.use('/api', (req, res, next) => (req.path === '/status' ? next() : requireUser(req, res, next)));
@@ -219,6 +232,79 @@ function createApp(db, opts = {}) {
     res.json({ ok: true });
   });
 
+  // ---- scripture ----
+  const trans = (r) => ({ id: r.id, abbr: r.abbr, name: r.name, license: r.license, builtin: !!r.builtin, verses: r.verses });
+  const findTrans = (abbr) => db.prepare('SELECT * FROM bible_translations WHERE abbr = ? COLLATE NOCASE').get(String(abbr || 'WEB'));
+  app.get('/api/bible/translations', (req, res) => res.json(db.prepare('SELECT t.*, (SELECT COUNT(*) FROM bible_verses v WHERE v.tid = t.id) AS verses FROM bible_translations t ORDER BY builtin DESC, abbr').all().map(trans)));
+  app.get('/api/bible/books', (req, res) => res.json(bible.BOOKS.map((b, i) => ({ n: i + 1, name: b[0] }))));
+  app.get('/api/bible/passage', (req, res) => {
+    const t = findTrans(req.query.t); if (!t) return res.status(404).json({ error: 'Unknown translation' });
+    const ref = bible.parseReference(req.query.ref);
+    if (!ref) return res.status(400).json({ error: 'I couldn’t read that reference. Try something like “John 3:16-18” or “Psalm 23”.' });
+    const verses = bible.getPassage(db, t.id, ref);
+    if (!verses.length) return res.status(404).json({ error: `Nothing found for that reference in ${t.abbr}.` });
+    res.json({ translation: t.abbr, book: { n: ref.book, name: bible.bookName(ref.book) }, verses });
+  });
+  app.get('/api/bible/search', (req, res) => {
+    const t = findTrans(req.query.t); if (!t) return res.status(404).json({ error: 'Unknown translation' });
+    res.json(bible.search(db, t.id, req.query.q));
+  });
+  app.post('/api/bible/import', (req, res) => {
+    const abbr = str(req.body.abbr, 12), name = str(req.body.name, 80), license = str(req.body.license, 300);
+    if (!/^[A-Za-z0-9]{2,12}$/.test(abbr)) return res.status(400).json({ error: 'Use a short abbreviation of letters and numbers, like “NKJV” or “MyBible”.' });
+    if (!name) return res.status(400).json({ error: 'Give the translation a name.' });
+    if (license.length < 3) return res.status(400).json({ error: 'Add a license note (for example “Public Domain” or “Licensed through our church”). You are responsible for having the right to use what you import.' });
+    if (findTrans(abbr) && String(abbr).toLowerCase() === findTrans(abbr).abbr.toLowerCase()) return res.status(409).json({ error: `A translation called “${abbr}” already exists.` });
+    if (typeof req.body.content !== 'string' || !req.body.content.trim()) return res.status(400).json({ error: 'No file content received.' });
+    let parsed;
+    try { parsed = parseBible(req.body.content, str(req.body.filename, 200)); } catch { return res.status(400).json({ error: 'That file could not be read. Check that it is a Bible in text, CSV, JSON, Zefania or OSIS format.' }); }
+    if (parsed.rows.length < 100) return res.status(400).json({ error: `Only ${parsed.rows.length} verses could be read (format detected: ${parsed.format}). See the supported formats and try again.` });
+    const r = db.prepare('INSERT INTO bible_translations (abbr, name, license, builtin) VALUES (?, ?, ?, 0)').run(abbr, name, license);
+    try { bible.insertVerses(db, Number(r.lastInsertRowid), parsed.rows); } catch (e) { db.prepare('DELETE FROM bible_translations WHERE id = ?').run(r.lastInsertRowid); throw e; }
+    log(req.user.id, 'bible.import', `${abbr} (${parsed.rows.length} verses)`);
+    res.status(201).json({ id: Number(r.lastInsertRowid), abbr, verses: parsed.rows.length, format: parsed.format });
+  });
+  app.delete('/api/bible/translations/:id', (req, res) => {
+    const t = db.prepare('SELECT * FROM bible_translations WHERE id = ?').get(Number(req.params.id));
+    if (!t) return res.status(404).json({ error: 'No such translation' });
+    if (t.builtin) return res.status(400).json({ error: 'The built-in translation cannot be removed.' });
+    db.prepare('DELETE FROM bible_translations WHERE id = ?').run(t.id);
+    log(req.user.id, 'bible.delete', t.abbr);
+    res.json({ ok: true });
+  });
+
+  // ---- media library ----
+  const mediaRow = (r) => ({ id: r.id, name: r.name, type: r.type, file: r.file, size: r.size, addedAt: r.added_at });
+  app.get('/api/media', (req, res) => res.json(db.prepare('SELECT * FROM media ORDER BY id DESC').all().map(mediaRow)));
+  app.post('/api/media', async (req, res) => {
+    try {
+      const saved = await mediaLib.saveUpload(req, mediaDir);
+      let row = db.prepare('SELECT * FROM media WHERE file = ?').get(saved.file);
+      if (!row) {
+        const r = db.prepare('INSERT INTO media (name, type, file, size, added_by) VALUES (?, ?, ?, ?, ?)').run(mediaLib.cleanName(req.query.name), saved.type, saved.file, saved.size, req.user.id);
+        row = db.prepare('SELECT * FROM media WHERE id = ?').get(r.lastInsertRowid);
+        log(req.user.id, 'media.upload', row.name);
+      }
+      res.status(201).json(mediaRow(row));
+    } catch (e) {
+      if (e instanceof mediaLib.UploadError) return res.status(e.status).json({ error: e.message });
+      console.error(e); res.status(500).json({ error: 'Upload failed.' });
+    }
+  });
+  app.put('/api/media/:id', (req, res) => {
+    const r = db.prepare('UPDATE media SET name = ? WHERE id = ?').run(mediaLib.cleanName(req.body.name), Number(req.params.id));
+    if (!r.changes) return res.status(404).json({ error: 'No such file' });
+    res.json(mediaRow(db.prepare('SELECT * FROM media WHERE id = ?').get(Number(req.params.id))));
+  });
+  app.delete('/api/media/:id', (req, res) => {
+    const row = db.prepare('SELECT * FROM media WHERE id = ?').get(Number(req.params.id));
+    if (!row) return res.status(404).json({ error: 'No such file' });
+    db.prepare('DELETE FROM media WHERE id = ?').run(row.id);
+    fs.rm(path.join(mediaDir, row.file), { force: true }, () => {});
+    log(req.user.id, 'media.delete', row.name);
+    res.json({ ok: true });
+  });
+
   // ---- songs ----
   const songRow = (r) => ({ id: r.id, title: r.title, ccli: r.ccli, copyright: r.copyright, lyrics: r.lyrics, sections: JSON.parse(r.sections), arrangement: JSON.parse(r.arrangement), perSlide: r.per_slide, updatedAt: r.updated_at });
   const cleanArrangement = (a, n) => (Array.isArray(a) && a.length <= 200 ? a.map(Number).filter((i) => Number.isInteger(i) && i >= 0 && i < n) : []);
@@ -253,6 +339,17 @@ function createApp(db, opts = {}) {
 
   // ---- services ----
   const GROUP_TYPES = ['song', 'sermon', 'looping', 'announcements', 'welcome'];
+  const mediaFile = (f) => (typeof f === 'string' && mediaLib.FILE_RE.test(f) ? f : '');
+  function cleanSlideMedia(m) {
+    const file = mediaFile(m && m.file); if (!file) return null;
+    const type = /\.(mp4|webm|mov)$/.test(file) ? 'video' : /\.(jpg|png|gif|webp)$/.test(file) ? 'image' : null; if (!type) return null;
+    return { file, type, name: str(m.name, 120), fit: m.fit === 'cover' ? 'cover' : 'contain', loop: !!m.loop, mute: !!m.mute };
+  }
+  function cleanMusic(m) {
+    const file = mediaFile(m && m.file); if (!file || !/\.(mp3|m4a|ogg|wav|flac)$/.test(file)) return null;
+    const n = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d; };
+    return { file, name: str(m.name, 120), volume: n(m.volume, 0, 100, 70), fadeIn: n(m.fadeIn, 0, 30, 4), fadeOut: n(m.fadeOut, 0, 30, 3) };
+  }
   function cleanGroups(groups) {
     if (!Array.isArray(groups) || groups.length > 200) return null;
     if (JSON.stringify(groups).length > MAX_GROUPS_JSON) return null;
@@ -262,10 +359,12 @@ function createApp(db, opts = {}) {
       title: str(g && g.title, 200),
       songId: g && g.songId ? Number(g.songId) || null : null,
       theme: str(g && g.theme, 40),
+      music: cleanMusic(g && g.music),
       notes: str(g && g.notes, 2000),
       slides: Array.isArray(g && g.slides) ? g.slides.slice(0, 500).map((s) => ({
         id: str(s && s.id, 40), text: str(s && s.text, 4000),
-        kind: str(s && s.kind, 20), label: str(s && s.label, 60),
+        kind: str(s && s.kind, 20), label: str(s && s.label, 60), ref: str(s && s.ref, 120),
+        media: cleanSlideMedia(s && s.media),
       })) : [],
     }));
   }
@@ -383,6 +482,11 @@ function attachLive(server, db) {
     ws.on('message', (data) => {
       if (ws.role !== 'operator') return;
       let msg; try { msg = JSON.parse(data.toString()); } catch { return; }
+      if (msg && msg.type === 'cmd' && ['play', 'pause', 'restart'].includes(msg.action)) { // operator -> outputs (video controls)
+        const out = JSON.stringify({ type: 'cmd', action: msg.action });
+        for (const c of clients) if (c.readyState === 1) c.send(out);
+        return;
+      }
       if (msg && msg.type === 'live' && msg.payload && typeof msg.payload === 'object') {
         liveState = { ...msg.payload, seq: ++seq, at: Date.now() };
         const out = JSON.stringify({ type: 'live', payload: liveState });
@@ -404,7 +508,7 @@ function attachLive(server, db) {
 
 function start({ port = Number(process.env.PORT) || 3000, dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'worship.db') } = {}) {
   const db = openDb(dbFile);
-  const app = createApp(db, { fontDir: path.join(path.dirname(dbFile === ':memory:' ? os.tmpdir() + '/x' : dbFile), 'fonts') });
+  const app = createApp(db, { fontDir: path.join(path.dirname(dbFile === ':memory:' ? os.tmpdir() + '/x' : dbFile), 'fonts'), mediaDir: path.join(path.dirname(dbFile === ':memory:' ? os.tmpdir() + '/x' : dbFile), 'media') });
   const server = http.createServer(app);
   attachLive(server, db);
   return new Promise((resolve) => server.listen(port, () => resolve({ server, db, port: server.address().port })));

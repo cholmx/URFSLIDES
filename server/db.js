@@ -8,7 +8,7 @@ function addColumn(db, table, col, def) {
   if (!db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def}`);
 }
 
-function openDb(file) {
+function openDb(file, { seedBible = true } = {}) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(`
@@ -88,6 +88,27 @@ function openDb(file) {
       added_by INTEGER,
       added_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+    CREATE TABLE IF NOT EXISTS bible_translations (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      abbr TEXT NOT NULL UNIQUE COLLATE NOCASE,
+      name TEXT NOT NULL,
+      license TEXT NOT NULL DEFAULT '',
+      builtin INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS bible_verses (
+      tid INTEGER NOT NULL REFERENCES bible_translations(id) ON DELETE CASCADE,
+      book INTEGER NOT NULL, chapter INTEGER NOT NULL, verse INTEGER NOT NULL, text TEXT NOT NULL,
+      PRIMARY KEY (tid, book, chapter, verse)
+    ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS media (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      type TEXT NOT NULL,
+      file TEXT NOT NULL UNIQUE,
+      size INTEGER NOT NULL,
+      added_by INTEGER,
+      added_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     INSERT OR IGNORE INTO church (id) VALUES (1);
   `);
   // Migrations (phase 2): themes, song arrangements
@@ -99,6 +120,7 @@ function openDb(file) {
     db.prepare('INSERT INTO outputs (name, token) VALUES (?, ?)')
       .run('Main projector', crypto.randomBytes(18).toString('hex'));
   }
+  if (seedBible) require('./bible').seedWeb(db);
   return db;
 }
 
