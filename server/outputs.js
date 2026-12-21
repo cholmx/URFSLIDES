@@ -1,0 +1,35 @@
+'use strict';
+// Validation of output (screen) settings. Everything here ends up in the output page, so keep it strict.
+const KINDS = ['main', 'stream', 'stage'];
+const RATIOS = ['16:9', '16:10', '4:3'];
+const POS = ['top', 'middle', 'bottom'];
+const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
+const pick = (v, list, d) => (list.includes(v) ? v : d);
+
+const DEFAULTS = { kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88 };
+
+function cleanConfig(c, prev = {}) {
+  c = { ...DEFAULTS, ...prev, ...(c && typeof c === 'object' ? c : {}) };
+  const kind = pick(c.kind, KINDS, 'main');
+  return {
+    kind,
+    ratio: pick(c.ratio, RATIOS, '16:9'),
+    transparent: kind === 'stream' ? !!c.transparent : false, // only the stream/overflow output can be see-through
+    pos: pick(c.pos, POS, 'bottom'),
+    band: num(c.band, 15, 100, 34),   // height of the text area, % of the screen
+    inset: num(c.inset, 0, 30, 6),    // gap from the top/bottom edge, %
+    width: num(c.width, 40, 100, 88), // width of the text area, %
+    audio: c.audio === undefined ? kind === 'main' : !!c.audio, // stream/stage stay silent unless asked
+  };
+}
+const cleanName = (v) => (typeof v === 'string' ? v.trim().replace(/\s+/g, ' ').slice(0, 60) : '');
+
+// Presets for the stream overlay: where the text sits so the video shows through.
+const PRESETS = {
+  'lower-third': { pos: 'bottom', band: 30, inset: 6, width: 88 },
+  'lower-wide': { pos: 'bottom', band: 24, inset: 4, width: 96 },
+  'top-banner': { pos: 'top', band: 24, inset: 5, width: 92 },
+  'upper-third': { pos: 'top', band: 34, inset: 6, width: 88 },
+  'full': { pos: 'middle', band: 80, inset: 6, width: 88 },
+};
+module.exports = { cleanConfig, cleanName, DEFAULTS, PRESETS, KINDS, RATIOS };

@@ -1,0 +1,75 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const http = require('node:http');
+const { openDb } = require('../server/db');
+const { createApp, attachLive } = require('../server/index.js');
+const { cleanConfig } = require('../server/outputs');
+const WebSocket = require('ws');
+
+let server, base, cookie, app;
+const call = async (method, p, body, ck = cookie) => {
+  const res = await fetch(base + p, { method, headers: { 'Content-Type': 'application/json', ...(ck ? { Cookie: ck } : {}) }, body: body ? JSON.stringify(body) : undefined });
+  const sc = res.headers.get('set-cookie');
+  return { status: res.status, data: await res.json().catch(() => ({})), cookie: sc ? sc.split(';')[0] : null };
+};
+test.before(async () => {
+  const db = openDb(':memory:', { seedBible: false });
+  app = createApp(db, {}); server = http.createServer(app); attachLive(server, db, app.locals.bus);
+  await new Promise((r) => server.listen(0, r)); base = `http://localhost:${server.address().port}`;
+  cookie = (await call('POST', '/api/setup', { name: 'A', email: 'a@x.org', password: 'password123' }, '')).cookie;
+});
+test.after(() => server.close());
+
+test('config validation clamps values and only streams can be transparent', () => {
+  const c = cleanConfig({ kind: 'main', transparent: true, band: 999, inset: -5, width: 'x', pos: 'weird', ratio: '21:9' });
+  assert.equal(c.transparent, false); assert.equal(c.band, 100); assert.equal(c.inset, 0); assert.equal(c.width, 88); assert.equal(c.pos, 'bottom'); assert.equal(c.ratio, '16:9');
+  const s = cleanConfig({ kind: 'stream', transparent: true, pos: 'top', ratio: '4:3' });
+  assert.equal(s.transparent, true); assert.equal(s.pos, 'top'); assert.equal(s.ratio, '4:3'); assert.equal(s.audio, false);
+});
+
+test('outputs: create, update, public config by token, regenerate, delete', async () => {
+  let list = (await call('GET', '/api/outputs')).data;
+  assert.equal(list.length, 1); assert.equal(list[0].config.kind, 'main');
+  assert.equal((await call('GET', '/api/outputs', null, '')).status, 401);
+  const made = await call('POST', '/api/outputs', { name: 'Stream', config: { kind: 'stream', transparent: true, pos: 'bottom', ratio: '16:10' } });
+  assert.equal(made.status, 201); assert.equal(made.data.config.transparent, true);
+  const upd = await call('PUT', `/api/outputs/${made.data.id}`, { config: { band: 30, inset: 8 } });
+  assert.equal(upd.data.config.band, 30); assert.equal(upd.data.config.ratio, '16:10'); assert.equal(upd.data.config.transparent, true);
+  assert.equal((await call('PUT', `/api/outputs/${made.data.id}`, { name: '  ' })).status, 400);
+  const pub = await call('GET', `/api/output-config/${made.data.token}`, null, ''); // output pages have no login
+  assert.equal(pub.status, 200); assert.equal(pub.data.config.band, 30);
+  assert.equal((await call('GET', '/api/output-config/nope', null, '')).status, 404);
+  // switching away from stream drops transparency
+  assert.equal((await call('PUT', `/api/outputs/${made.data.id}`, { config: { kind: 'stage' } })).data.config.transparent, false);
+  const re = await call('POST', `/api/outputs/${made.data.id}/regenerate`);
+  assert.notEqual(re.data.token, made.data.token);
+  assert.equal((await call('GET', `/api/output-config/${made.data.token}`, null, '')).status, 404);
+  assert.equal((await call('DELETE', `/api/outputs/${made.data.id}`)).status, 200);
+  assert.equal((await call('DELETE', `/api/outputs/${list[0].id}`)).status, 400); // keep at least one
+});
+
+test('config change is pushed to that output only, revoked links are disconnected', async () => {
+  const a = (await call('GET', '/api/outputs')).data[0];
+  const b = (await call('POST', '/api/outputs', { name: 'B' })).data;
+  const wsUrl = base.replace('http', 'ws') + '/ws';
+  const open = (tok) => new Promise((res) => { const w = new WebSocket(`${wsUrl}?role=output&token=${tok}`); const got = []; w.on('message', (m) => got.push(JSON.parse(m))); w.on('open', () => res({ w, got })); });
+  const A = await open(a.token), B = await open(b.token);
+  await call('PUT', `/api/outputs/${b.id}`, { config: { ratio: '4:3' } });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.ok(B.got.some((m) => m.type === 'config')); assert.ok(!A.got.some((m) => m.type === 'config'));
+  const closed = new Promise((r) => B.w.on('close', (code) => r(code)));
+  await call('POST', `/api/outputs/${b.id}/regenerate`);
+  assert.equal(await closed, 4001);
+  A.w.close();
+});
+
+test('video background themes are validated', async () => {
+  const hash = 'a'.repeat(64);
+  const ok = await call('POST', '/api/themes', { name: 'Loop', type: 'video', video: hash + '.mp4', dim: 40 });
+  assert.equal(ok.status, 201); assert.equal(ok.data.type, 'video'); assert.equal(ok.data.video, hash + '.mp4');
+  const bad = await call('POST', '/api/themes', { name: 'Bad', type: 'video', video: '../../etc/passwd' });
+  assert.equal(bad.data.video, '');
+  const mov = await call('POST', '/api/themes', { name: 'Mov', type: 'video', video: hash + '.mov' });
+  assert.equal(mov.data.video, '');
+});

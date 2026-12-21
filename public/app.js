@@ -1,4 +1,4 @@
-import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const root = document.getElementById('app');
 const clientId = uid();
@@ -597,7 +597,7 @@ async function removeFont(f) {
 function themePreview(t, text = 'Amazing grace\nhow sweet the sound') {
   const txt = h('div', { class: 'txt', text }); const box = h('div', { class: 'box' }, txt);
   const el = h('div', { class: 'screen tprev' }, box);
-  applyTheme(el, box, txt, t);
+  applyTheme(el, box, txt, t, { video: true });
   return el;
 }
 function themeCard(t, { selected, onclick, badge } = {}) {
@@ -644,10 +644,10 @@ async function themeEditor(base) {
   const t = { ...THEME_BASE, ...(base || {}) };
   if (isPreset || !base) t.name = isPreset ? base.name + ' copy' : 'My theme';
   const prev = themePreview(t, 'Amazing grace\nhow sweet the sound\nThat saved a wretch like me');
-  const redraw = () => { applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), t); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
+  const redraw = () => { applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), t, { video: true }); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
   const bind = (key, el, parse = (v) => v) => { el.addEventListener('input', () => { t[key] = parse(el.type === 'checkbox' ? el.checked : el.value); redraw(); sync(); }); return el; };
   const name = h('input', { type: 'text', value: t.name, oninput: (e) => { t.name = e.target.value; } });
-  const type = bind('type', h('select', {}, h('option', { value: 'gradient', text: 'Gradient', selected: t.type === 'gradient' }), h('option', { value: 'solid', text: 'Solid color', selected: t.type === 'solid' }), h('option', { value: 'image', text: 'Picture', selected: t.type === 'image' })));
+  const type = bind('type', h('select', {}, h('option', { value: 'gradient', text: 'Gradient', selected: t.type === 'gradient' }), h('option', { value: 'solid', text: 'Solid color', selected: t.type === 'solid' }), h('option', { value: 'image', text: 'Picture', selected: t.type === 'image' }), h('option', { value: 'video', text: 'Video (MP4, loops)', selected: t.type === 'video' })));
   const c1 = bind('c1', h('input', { type: 'color', value: t.c1 })), c2 = bind('c2', h('input', { type: 'color', value: t.c2 }));
   const angle = bind('angle', h('input', { type: 'range', min: 0, max: 360, value: t.angle }), Number);
   const color = bind('color', h('input', { type: 'color', value: t.color }));
@@ -674,9 +674,11 @@ async function themeEditor(base) {
   const gradOnly = [c2, angle].map((el) => el.closest ? el : el);
   const rowC2 = h('label', { class: 'f' }, 'Second color', c2), rowAngle = h('label', { class: 'f' }, 'Angle', angle);
   const imgBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { t.image = m.file; imgBtn.textContent = m.name; redraw(); } } }, S.media.find((m) => m.file === t.image)?.name || (t.image ? 'Picture chosen' : 'Choose a picture…'));
+  const vidBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); t.video = m.file; vidBtn.textContent = m.name; redraw(); } } }, S.media.find((m) => m.file === t.video)?.name || (t.video ? 'Video chosen' : 'Choose a video…'));
+  const rowVid = h('label', { class: 'f' }, 'Video (plays muted, loops)', vidBtn);
   const dim = bind('dim', h('input', { type: 'range', min: 0, max: 85, value: t.dim }), Number);
   const rowImg = h('label', { class: 'f' }, 'Picture', imgBtn), rowDim = h('label', { class: 'f' }, 'Darken (keeps text readable)', dim);
-  function sync() { rowC2.style.display = rowAngle.style.display = t.type === 'gradient' ? '' : 'none'; rowImg.style.display = rowDim.style.display = t.type === 'image' ? '' : 'none'; }
+  function sync() { rowC2.style.display = rowAngle.style.display = t.type === 'gradient' ? '' : 'none'; rowImg.style.display = t.type === 'image' ? '' : 'none'; rowVid.style.display = t.type === 'video' ? '' : 'none'; rowDim.style.display = t.type === 'image' || t.type === 'video' ? '' : 'none'; }
   sync(); void gradOnly;
   const err = h('div', { class: 'err' });
   const body = h('div', { class: 'ed' },
@@ -685,7 +687,7 @@ async function themeEditor(base) {
       h('label', { class: 'f' }, 'Name', name),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Background', type), h('label', { class: 'f' }, 'Color', c1)),
       h('div', { class: 'row2' }, rowC2, rowAngle),
-      h('div', { class: 'row2' }, rowImg, rowDim),
+      h('div', { class: 'row2' }, rowImg, rowDim), rowVid,
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text color', color), h('label', { class: 'f' }, 'Font', font)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Weight', weight), h('label', { class: 'f' }, 'Margin', margin)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
@@ -793,6 +795,7 @@ function refreshLive() {
   const lt = resolveTheme(cur && cur.group);
   applyTheme(scr, scr.querySelector('.box'), txt, lt, { background: false });
   scr.style.background = S.live.mode === 'slide' && cur ? themeCss(lt).background : '#000';
+  backdrop(scr, S.live.mode === 'slide' && cur && !(cur.slide.media) ? lt : null);
   const holder = scr.querySelector('.pmedia'); const box = scr.querySelector('.box'); const m = S.live.mode === 'slide' && cur && cur.slide.media;
   if (m) { if (holder.dataset.file !== m.file) { holder.replaceChildren(mediaThumb(m, { bare: true })); holder.dataset.file = m.file; } holder.style.display = 'block'; box.style.display = 'none'; scr.style.background = '#000'; }
   else { holder.style.display = 'none'; holder.dataset.file = ''; if (holder.firstChild) holder.replaceChildren(); box.style.display = ''; }
@@ -854,17 +857,48 @@ async function adoptLive(p) { // another operator (or this one before a reload) 
 }
 
 // ---------- outputs / team / account ----------
-function showOutputs() {
-  const rows = S.outputs.map((o) => {
+const KIND_LABEL = { main: 'Main screen (projector)', stream: 'Stream / overflow overlay', stage: 'Stage monitor' };
+const POS_PRESETS = { 'Lower third': { pos: 'bottom', band: 30, inset: 6, width: 88 }, 'Wide lower': { pos: 'bottom', band: 24, inset: 4, width: 96 }, 'Top banner': { pos: 'top', band: 24, inset: 5, width: 92 }, 'Upper third': { pos: 'top', band: 34, inset: 6, width: 88 }, 'Full frame': { pos: 'middle', band: 80, inset: 6, width: 88 } };
+async function showOutputs() {
+  try { S.outputs = await api('/outputs'); } catch { /* offline: use what we have */ }
+  let selId = S.outputs[0] && S.outputs[0].id;
+  const wrap = h('div', { class: 'outs' });
+  const redraw = () => {
+    const o = S.outputs.find((x) => x.id === selId) || S.outputs[0]; if (!o) return;
+    const c = o.config;
     const url = `${location.origin}/output/${o.token}`;
-    return h('div', { style: 'display:flex;flex-direction:column;gap:6px' }, h('b', { text: o.name }),
-      h('input', { type: 'text', readOnly: true, value: url, onfocus: (e) => e.target.select() }),
-      h('div', { style: 'display:flex;gap:8px' },
+    const save = async (patch, name) => { try { const r = await api('/outputs/' + o.id, { method: 'PUT', body: { ...(name !== undefined ? { name } : {}), config: patch } }); Object.assign(o, r); redraw(); } catch (e) { toast(e.message); } };
+    const list = h('div', { class: 'olist' }, S.outputs.map((x) => h('button', { class: 'oitem' + (x.id === o.id ? ' sel' : ''), onclick: () => { selId = x.id; redraw(); } }, h('b', { text: x.name }), h('span', { class: 'sub', text: KIND_LABEL[x.config.kind].split(' (')[0] + ' · ' + x.config.ratio }))),
+      h('button', { class: 'btn small', onclick: async () => { const r = await api('/outputs', { method: 'POST', body: { name: 'Output ' + (S.outputs.length + 1), config: { kind: 'stream', transparent: true } } }); S.outputs.push(r); selId = r.id; redraw(); } }, icon('plus'), 'Add output'));
+    const name = h('input', { type: 'text', value: o.name, onchange: (e) => e.target.value.trim() && save({}, e.target.value.trim()) });
+    const kind = h('select', { onchange: (e) => save({ kind: e.target.value, ...(e.target.value === 'stream' ? { transparent: true } : {}) }) }, Object.entries(KIND_LABEL).map(([k, l]) => h('option', { value: k, text: l, selected: c.kind === k })));
+    const ratio = h('select', { onchange: (e) => save({ ratio: e.target.value }) }, ['16:9', '16:10', '4:3'].map((r) => h('option', { value: r, text: r, selected: c.ratio === r })));
+    const clear = h('input', { type: 'checkbox', checked: c.transparent, onchange: (e) => save({ transparent: e.target.checked }) });
+    const audio = h('input', { type: 'checkbox', checked: c.audio, onchange: (e) => save({ audio: e.target.checked }) });
+    // live preview of where the text will sit
+    const pv = h('div', { class: 'opv' + (c.transparent ? ' clear' : ''), style: `aspect-ratio:${c.ratio.replace(':', '/')}` }, h('div', { class: 'opv-band', style: `height:${c.band}%;width:${c.width}%;${c.pos === 'top' ? `top:${c.inset}%` : c.pos === 'bottom' ? `bottom:${c.inset}%` : 'top:50%;transform:translate(-50%,-50%)'};left:50%;${c.pos === 'middle' ? '' : 'transform:translateX(-50%)'}` }, h('span', { text: 'Amazing grace, how sweet the sound' })));
+    const slider = (label, key, lo, hi) => { const out = h('span', { class: 'sub', text: c[key] + '%' }); return h('label', { class: 'f' }, h('span', { class: 'row' }, label, out), h('input', { type: 'range', min: lo, max: hi, value: c[key], oninput: (e) => { out.textContent = e.target.value + '%'; }, onchange: (e) => save({ [key]: Number(e.target.value) }) })); };
+    const posSeg = h('div', { class: 'seg2' }, ['top', 'middle', 'bottom'].map((p) => h('button', { class: 'btn small' + (c.pos === p ? ' primary' : ''), text: p[0].toUpperCase() + p.slice(1), onclick: () => save({ pos: p }) })));
+    const stream = c.kind === 'stream';
+    wrap.replaceChildren(list, h('div', { class: 'oedit' },
+      h('label', { class: 'f' }, 'Name', name), h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Type', kind), h('label', { class: 'f' }, 'Aspect ratio', ratio)),
+      stream && h('label', { class: 'chk' }, clear, ' Transparent background (text only — pictures and video stay solid)'),
+      c.kind !== 'stage' && h('label', { class: 'chk' }, audio, ' Plays sound (music and video) from this output'),
+      c.kind === 'stage' && h('div', { class: 'sub', text: 'Shows the current slide text, the next slide and a clock. Pictures and video appear as a label.' }),
+      stream && h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Text position' }), h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, Object.entries(POS_PRESETS).map(([l, v]) => h('button', { class: 'btn small', text: l, onclick: () => save(v) }))), pv,
+        h('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:8px' }, posSeg, slider('Text area height', 'band', 15, 100), slider('Distance from edge', 'inset', 0, 30), slider('Text area width', 'width', 40, 100))),
+      !stream && c.kind !== 'stage' && h('div', { class: 'sub', text: 'Pictures and video are letterboxed (black bars) when they don\u2019t match this ratio.' }),
+      h('hr'), h('label', { class: 'f' }, 'Private link', h('input', { type: 'text', readOnly: true, value: url, onfocus: (e) => e.target.select() })),
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' },
         h('button', { class: 'btn small primary', text: 'Open on this computer', onclick: () => window.open(url, 'wp-output-' + o.id, 'popup,width=1280,height=720') }),
-        h('button', { class: 'btn small', text: 'Copy link', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(url); toast('Link copied'); } })),
-      h('div', { class: 'sub', text: 'Open this link full screen on the projector computer. Anyone with the link can view the output, so keep it private.' }));
-  });
-  modal('Outputs', h('div', { style: 'display:flex;flex-direction:column;gap:14px;min-width:min(520px,86vw)' }, rows), [{ label: 'Close', value: null }]);
+        h('button', { class: 'btn small', text: 'Copy link', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(url); toast('Link copied'); } }),
+        h('button', { class: 'btn small', text: 'New link…', onclick: async () => { if (await confirmBox('Make a new private link? The old link stops working and anything using it (OBS, vMix, a projector) must be updated.', 'New link')) { Object.assign(o, await api(`/outputs/${o.id}/regenerate`, { method: 'POST' })); redraw(); } } }),
+        S.outputs.length > 1 && h('button', { class: 'btn small danger', text: 'Delete', onclick: async () => { if (await confirmBox(`Delete “${o.name}”?`)) { await api('/outputs/' + o.id, { method: 'DELETE' }); S.outputs = S.outputs.filter((x) => x.id !== o.id); selId = S.outputs[0].id; redraw(); } } })),
+      stream && h('div', { class: 'sub', text: 'In OBS or vMix add a Browser source with this link, sized to match the ratio. Anyone with the link can view the output, so keep it private.' })));
+  };
+  redraw();
+  await modal('Outputs', wrap, [{ label: 'Done', cls: 'primary', value: null }]);
+  cache.set('outputs', S.outputs);
 }
 async function showTeam() {
   let users; try { users = await api('/users'); } catch (e) { return toast(e.message); }
@@ -1064,7 +1098,7 @@ async function prepareService() {
   for (const g of S.svc.groups) {
     if (g.music) files.add(g.music.file);
     for (const sl of g.slides || []) if (sl.media) files.add(sl.media.file);
-    const th = resolveTheme(g); if (th && th.type === 'image' && th.image) files.add(th.image);
+    const th = resolveTheme(g); if (th && th.type === 'image' && th.image) files.add(th.image); if (th && th.type === 'video' && th.video) files.add(th.video);
   }
   if (!files.size) { S.prep = null; renderPrep(); return; }
   try {

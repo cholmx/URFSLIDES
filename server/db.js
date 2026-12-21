@@ -116,6 +116,7 @@ function openDb(file, { seedBible = true } = {}) {
   addColumn(db, 'services', 'theme', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'songs', 'arrangement', "TEXT NOT NULL DEFAULT '[]'");
   addColumn(db, 'songs', 'per_slide', 'INTEGER NOT NULL DEFAULT 4');
+  addColumn(db, 'outputs', 'config', "TEXT NOT NULL DEFAULT '{}'");
   if (!db.prepare('SELECT 1 FROM outputs LIMIT 1').get()) {
     db.prepare('INSERT INTO outputs (name, token) VALUES (?, ?)')
       .run('Main projector', crypto.randomBytes(18).toString('hex'));

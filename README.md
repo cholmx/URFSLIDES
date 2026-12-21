@@ -40,6 +40,15 @@ slides and announcements, with a live operator view and a separate projector out
 - **Background music** per item: fades in on go-live, keeps playing under the slides, fades out when you move on; manual play/stop, music and video volume, video pause/restart, music ducks under video with sound.
 - **Offline media**: every file a service uses is saved on this device when you open it ("Media saved for offline").
 
+## Added in phase 4
+
+- **Multiple outputs** (Output button): add as many as you need, each with its own private link, name, type and aspect ratio (16:9, 16:10, 4:3). Pictures/video are letterboxed when they don't match. "New link" revokes an old link instantly.
+- **Stream / overflow overlay**: optional transparent background (text only; pictures and video stay solid). Text sits in a top, middle or bottom band with presets (lower third, wide lower, top banner, upper third, full frame) and sliders for height, edge distance and width, with a live preview. Use it as an OBS/vMix browser source.
+- **Stage monitor**: current slide, next slide and a clock.
+- Each output can be silent (default for stream and stage) or play sound.
+- Settings changes reach open output pages immediately and are remembered for offline use.
+- **Video backgrounds**: themes can use a looping, muted MP4/WebM behind the text, with a darken slider.
+
 ## Run it
 Requires Node 22.5+ (uses the built-in SQLite).
 

@@ -140,7 +140,7 @@ export function fontCss(key) {
   if (typeof key === 'string' && key.startsWith('gf:') && /^[A-Za-z0-9 ]{2,60}$/.test(key.slice(3))) return `"${key.slice(3)}",${FONTS.system.css}`;
   return (FONTS[key] || FONTS.system).css;
 }
-export const THEME_BASE = { type: 'gradient', image: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, margin: 6 };
+export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, margin: 6 };
 const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
 export const PRESET_THEMES = [
   mk('midnight', 'Midnight', {}),
@@ -164,7 +164,7 @@ export function themeCss(t) {
   t = { ...THEME_BASE, ...(t || {}) };
   const font = fontCss(t.font);
   return {
-    background: t.type === 'solid' ? t.c1
+    background: t.type === 'solid' || t.type === 'video' ? t.c1
       : t.type === 'image' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image || '') ? `linear-gradient(rgba(0,0,0,${(t.dim ?? 35) / 100}),rgba(0,0,0,${(t.dim ?? 35) / 100})),url(/media/${t.image}) center/cover no-repeat ${t.c1}`
       : `linear-gradient(${t.angle}deg,${t.c1} 0%,${t.c2} 100%)`,
     color: t.color, fontFamily: font, fontWeight: String(t.weight),
@@ -176,9 +176,27 @@ export function themeCss(t) {
 }
 
 /** Apply a theme to a layer (background/colour), its text box, its text and its reference line (.ref, shown below the text). */
-export function applyTheme(layer, box, txt, t, { background = true } = {}) {
+/** Looping muted video behind the text (theme type 'video'). Pass a non-video theme (or null) to remove it. */
+export function backdrop(layer, t) {
+  const old = layer.querySelector(':scope > .bgwrap');
+  const file = t && t.type === 'video' && /^[a-f0-9]{64}\.(mp4|webm)$/.test(t.video || '') ? t.video : '';
+  const dim = file ? (t.dim ?? 35) : 0;
+  if (!file) { if (old) { old.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); } return; }
+  if (old && old.dataset.file === file) { old.lastChild.style.background = `rgba(0,0,0,${dim / 100})`; return; }
+  if (old) old.remove();
+  const w = document.createElement('div'); w.className = 'bgwrap'; w.dataset.file = file;
+  w.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
+  const v = document.createElement('video'); Object.assign(v, { src: '/media/' + file, muted: true, loop: true, autoplay: true, playsInline: true });
+  v.muted = true; v.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+  const d = document.createElement('div'); d.style.cssText = `position:absolute;inset:0;background:rgba(0,0,0,${dim / 100})`;
+  w.append(v, d); layer.prepend(w); v.play().catch(() => {});
+}
+
+export function applyTheme(layer, box, txt, t, { background = true, video = false } = {}) {
   const c = themeCss(t);
   if (background) layer.style.background = c.background;
+  if (video) backdrop(layer, t);
+  box.style.position = 'relative'; box.style.zIndex = '1';
   layer.style.color = c.color;
   Object.assign(box.style, { width: c.boxWidth, height: c.boxHeight, display: 'flex', flexDirection: 'column', justifyContent: c.alignItems, alignItems: 'stretch' });
   Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });

@@ -1,4 +1,4 @@
-import { fitSlide, applyTheme, themeCss, THEME_BASE } from '/lib.mjs';
+import { fitSlide, applyTheme, backdrop, themeCss, THEME_BASE } from '/lib.mjs';
 
 const token = location.pathname.split('/').filter(Boolean).pop();
 const layers = [document.getElementById('a'), document.getElementById('b')];
@@ -25,6 +25,45 @@ async function ensureFont(font) {
   try { await Promise.race([document.fonts.load(`600 40px "${fam}"`), sleep(2000)]); } catch { /* ignore */ }
 }
 syncFonts();
+
+// ---------- this output's settings (kind, ratio, transparency, text position) ----------
+const DEF = { kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, audio: true };
+let cfg = { ...DEF };
+try { cfg = { ...DEF, ...JSON.parse(localStorage.getItem('wp_out_cfg_' + token) || '{}') }; } catch { /* ignore */ }
+const frame = document.getElementById('frame'), mon = document.getElementById('mon');
+function sizeFrame() {
+  const [a, b] = cfg.ratio.split(':').map(Number), r = a / b, W = innerWidth, H = innerHeight;
+  const w = Math.min(W, H * r), h = w / r;
+  Object.assign(frame.style, { width: w + 'px', height: h + 'px', left: (W - w) / 2 + 'px', top: (H - h) / 2 + 'px' });
+  Object.assign(mon.style, { left: frame.style.left, top: frame.style.top, width: frame.style.width, height: frame.style.height, right: 'auto', bottom: 'auto' });
+}
+function applyCfg() {
+  document.body.classList.toggle('clear', !!cfg.transparent);
+  document.title = 'Output';
+  sizeFrame();
+  frame.style.display = cfg.kind === 'stage' ? 'none' : ''; mon.style.display = cfg.kind === 'stage' ? 'flex' : 'none';
+  if (cfg.kind === 'stage' || !cfg.audio) applyMusic(null, 0.5);
+}
+async function loadCfg() {
+  try { const r = await fetch('/api/output-config/' + encodeURIComponent(token), { cache: 'no-cache' }); if (!r.ok) throw 0; const d = await r.json(); cfg = { ...DEF, ...d.config }; localStorage.setItem('wp_out_cfg_' + token, JSON.stringify(cfg)); }
+  catch { /* offline: keep the saved settings */ }
+  applyCfg(); if (last) { const p = last; last = null; render(p); }
+}
+// Where the text sits on a stream/overflow output (top / middle / bottom band) so video shows through.
+function placeBox(layer, box) {
+  if (cfg.kind !== 'stream') { layer.style.alignItems = ''; return; }
+  const H = frame.clientHeight;
+  layer.style.alignItems = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[cfg.pos];
+  Object.assign(box.style, { width: cfg.width + '%', height: cfg.band + '%', justifyContent: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[cfg.pos],
+    marginTop: cfg.pos === 'top' ? H * cfg.inset / 100 + 'px' : '0', marginBottom: cfg.pos === 'bottom' ? H * cfg.inset / 100 + 'px' : '0' });
+}
+function renderStage(p) {
+  document.getElementById('mlabel').textContent = (p.slide && p.slide.label) || '';
+  const nowT = p.mode !== 'slide' ? (p.mode === 'logo' ? 'LOGO' : 'BLANK') : p.slide ? (p.slide.text || (p.slide.media ? '[' + (p.slide.media.type === 'video' ? 'Video' : 'Image') + ': ' + (p.slide.media.name || '') + ']' : '')) : '';
+  const set = (id, text, vh) => { const el = document.getElementById(id); el.textContent = text; const box = el.parentElement; let f = vh; el.style.fontSize = f + 'vmin'; while (f > 2.4 && el.scrollHeight > box.clientHeight - 20) { f -= 0.4; el.style.fontSize = f + 'vmin'; } };
+  set('mnow', nowT, 9); set('mnext', (p.next && p.next.text) || '— end —', 5);
+}
+setInterval(() => { const c = document.getElementById('mclock'); if (c) c.textContent = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }); }, 1000);
 
 // ---------- sound: browsers only allow it after one click on this page ----------
 let unlocked = false; const blocked = new Set();
@@ -69,7 +108,7 @@ function showMedia(layer, m) {
   let el;
   if (m.type === 'video') {
     el = document.createElement('video'); el.src = '/media/' + m.file; el.playsInline = true; el.loop = !!m.loop; el.autoplay = true;
-    el.dataset.wantMuted = m.mute ? '1' : '0'; el.muted = !!m.mute || !unlocked; el.volume = Math.min(1, mix.video);
+    el.dataset.wantMuted = m.mute ? '1' : '0'; el.muted = !!m.mute || !unlocked || !cfg.audio; el.volume = Math.min(1, mix.video);
     el.play().catch(() => { blocked.add(el); needSound(true); });
     if (!m.mute && !unlocked) { blocked.add(el); needSound(true); }
   } else { el = document.createElement('img'); el.src = '/media/' + m.file; }
@@ -84,8 +123,9 @@ async function render(p) {
   const mine = ++ticket;
   await ensureFont(p.theme && p.theme.font);
   if (mine !== ticket) return; // a newer slide arrived while the font loaded
+  if (cfg.kind === 'stage') { renderStage(p); return; }
   if (p.mix) { mix = { music: p.mix.music ?? 1, video: p.mix.video ?? 1 }; front >= 0 && layers[front].querySelectorAll('video').forEach((v) => { v.volume = Math.min(1, mix.video); }); }
-  applyMusic(p.music, p.musicFadeOut);
+  if (cfg.audio) applyMusic(p.music, p.musicFadeOut); else mix = { music: 0, video: 0 };
   const t = { ...THEME_BASE, ...(p.theme || {}) };
   const next = layers[1 - front], cur = layers[front];
   clearMedia(next);
@@ -94,11 +134,13 @@ async function render(p) {
   const slide = p.mode === 'slide' ? p.slide : null;
   let video = null;
   if (slide && slide.media) {
-    next.style.background = '#000'; txt.textContent = ''; next.querySelector('.ref').textContent = '';
+    backdrop(next, null); next.style.background = '#000'; next.style.alignItems = ''; txt.textContent = ''; next.querySelector('.ref').textContent = '';
     const el = showMedia(next, slide.media); if (el.tagName === 'VIDEO') video = el;
   } else {
     applyTheme(next, box, txt, t, { background: false });
-    next.style.background = slide ? themeCss(t).background : '#000';
+    backdrop(next, cfg.transparent || !slide ? null : t);
+    next.style.background = cfg.transparent ? 'none' : slide ? themeCss(t).background : '#000';
+    placeBox(next, box);
     const shown = slide ? slide : p.mode === 'logo' ? { text: p.church || '' } : { text: '' };
     next.classList.add('on'); // visible before measuring
     requestAnimationFrame(() => fitSlide(box, txt, shown, { min: 12, max: 400 }));
@@ -106,7 +148,7 @@ async function render(p) {
   }
   next.classList.add('on'); cur.classList.remove('on'); front = 1 - front;
   duckTarget = video && !video.muted && !slide.media.mute ? 0.2 : 1; // music dips while a video with sound plays
-  setTimeout(() => { if (layers[1 - front] === cur) clearMedia(cur); }, 400);
+  setTimeout(() => { if (layers[1 - front] === cur) { clearMedia(cur); backdrop(cur, null); } }, 400);
   try { localStorage.setItem('wp_out_last', JSON.stringify(p)); } catch { /* ignore */ }
 }
 
@@ -121,10 +163,11 @@ let delay = 1000;
 function connect() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws?role=output&token=${encodeURIComponent(token)}`);
   ws.onopen = () => { delay = 1000; };
-  ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data); if (m.type === 'live') render(m.payload); else if (m.type === 'cmd') command(m.action); } catch { /* ignore */ } };
+  ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data); if (m.type === 'config') loadCfg(); else if (m.type === 'live') render(m.payload); else if (m.type === 'cmd') command(m.action); } catch { /* ignore */ } };
   ws.onclose = () => { setTimeout(connect, delay); delay = Math.min(delay * 2, 15000); };
   ws.onerror = () => ws.close();
 }
+applyCfg(); loadCfg(); setInterval(loadCfg, 60000);
 connect();
 // 2) same-computer channel: keeps working with no internet at all
 if (bc) bc.onmessage = (ev) => { const m = ev.data; if (m && m.type === 'cmd') command(m.action); else render(m); };
@@ -132,6 +175,6 @@ if (bc) bc.onmessage = (ev) => { const m = ev.data; if (m && m.type === 'cmd') c
 try { const saved = JSON.parse(localStorage.getItem('wp_out_last') || 'null'); if (saved) { last = null; render(saved); } } catch { /* ignore */ }
 if (!last) render({ by: 'init', n: 0, mode: 'blank', church: '', slide: null });
 
-window.addEventListener('resize', () => { const l = layers[front]; const b = l.querySelector('.box'); if (last && last.slide && !last.slide.media) fitSlide(b, l.querySelector('.txt'), last.mode === 'slide' ? last.slide : { text: '' }, { min: 12, max: 400 }); });
+window.addEventListener('resize', () => { sizeFrame(); placeBox(layers[front], layers[front].querySelector('.box')); const l = layers[front]; const b = l.querySelector('.box'); if (last && last.slide && !last.slide.media) fitSlide(b, l.querySelector('.txt'), last.mode === 'slide' ? last.slide : { text: '' }, { min: 12, max: 400 }); });
 if (!document.fullscreenElement) { hint.style.display = 'block'; setTimeout(() => { if (!blocked.size) hint.style.display = 'none'; }, 6000); }
 document.addEventListener('click', () => { unlock(); if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); if (!blocked.size) hint.style.display = 'none'; });

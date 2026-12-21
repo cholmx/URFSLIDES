@@ -248,3 +248,14 @@ button.chip.add:hover{background:color-mix(in srgb,currentColor 26%,transparent)
 .row{display:flex;gap:10px;align-items:center}
 .chk{display:flex;align-items:center;gap:6px;font-size:13px}
 #prep{font-size:11px}
+
+/* ---- phase 4: outputs ---- */
+.outs{display:grid;grid-template-columns:200px 1fr;gap:18px;width:min(820px,90vw);max-height:70vh;overflow:auto}
+.olist{display:flex;flex-direction:column;gap:6px;align-items:stretch}
+.oitem{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;padding:8px 10px;border-radius:9px;border:0;background:var(--fill);color:inherit;cursor:pointer;font:inherit}
+.oitem.sel{background:var(--accent);color:#fff}.oitem.sel .sub{color:rgba(255,255,255,.8)}
+.oedit{display:flex;flex-direction:column;gap:11px;min-width:0}
+.opv{position:relative;width:100%;max-width:420px;border-radius:8px;overflow:hidden;background:#222;box-shadow:0 0 0 1px var(--line);background-image:linear-gradient(45deg,#3a3a3c 25%,transparent 25%,transparent 75%,#3a3a3c 75%),linear-gradient(45deg,#3a3a3c 25%,transparent 25%,transparent 75%,#3a3a3c 75%);background-size:16px 16px;background-position:0 0,8px 8px;margin-top:8px}
+.opv-band{position:absolute;display:flex;align-items:center;justify-content:center;text-align:center;color:#fff;font-weight:600;font-size:13px;text-shadow:0 1px 6px #000;outline:1.5px dashed rgba(255,255,255,.55)}
+.opv:not(.clear) .opv-band{background:#0e4a63}
+.seg2{display:flex;gap:6px}

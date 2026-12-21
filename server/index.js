@@ -122,7 +122,7 @@ function createApp(db, opts = {}) {
     res.type(mediaLib.MIME[req.params.file.split('.').pop()]).set('Cache-Control', 'public, max-age=31536000, immutable').sendFile(f);
   });
 
-  app.use('/api', (req, res, next) => (req.path === '/status' ? next() : requireUser(req, res, next)));
+  app.use('/api', (req, res, next) => (req.path === '/status' || req.path.startsWith('/output-config/') ? next() : requireUser(req, res, next)));
 
   // ---- users (admin) ----
   app.get('/api/users', requireAdmin, (req, res) => {
@@ -203,7 +203,55 @@ function createApp(db, opts = {}) {
     log(req.user.id, 'theme.delete', key);
     res.json({ ok: true });
   });
-  app.get('/api/outputs', (req, res) => res.json(db.prepare('SELECT id, name, token, ratio, background FROM outputs ORDER BY id').all()));
+  const outputs = require('./outputs');
+  const bus = app.locals.bus = new (require('node:events'))();
+  const outRow = (r) => ({ id: r.id, name: r.name, token: r.token, config: outputs.cleanConfig(JSON.parse(r.config || '{}'), { ratio: r.ratio, transparent: r.background === 'transparent' }) });
+  const saveOut = (id, name, cfg) => db.prepare('UPDATE outputs SET name = ?, config = ?, ratio = ?, background = ? WHERE id = ?').run(name, JSON.stringify(cfg), cfg.ratio, cfg.transparent ? 'transparent' : 'opaque', id);
+  app.get('/api/outputs', requireUser, (req, res) => res.json(db.prepare('SELECT * FROM outputs ORDER BY id').all().map(outRow)));
+  app.get('/api/output-presets', requireUser, (req, res) => res.json(outputs.PRESETS));
+  // Public: the secret link (token) is the credential, same as the output page itself.
+  app.get('/api/output-config/:token', (req, res) => {
+    const r = db.prepare('SELECT * FROM outputs WHERE token = ?').get(String(req.params.token));
+    if (!r) return res.status(404).json({ error: 'Unknown output' });
+    const o = outRow(r); res.json({ name: o.name, config: o.config });
+  });
+  app.post('/api/outputs', requireUser, (req, res) => {
+    if (db.prepare('SELECT COUNT(*) AS n FROM outputs').get().n >= 12) return res.status(400).json({ error: 'Output limit reached.' });
+    const name = outputs.cleanName(req.body.name) || 'New output';
+    const cfg = outputs.cleanConfig(req.body.config);
+    const r = db.prepare('INSERT INTO outputs (name, token) VALUES (?, ?)').run(name, require('node:crypto').randomBytes(18).toString('hex'));
+    saveOut(Number(r.lastInsertRowid), name, cfg);
+    log(req.user.id, 'output.create', name);
+    res.status(201).json(outRow(db.prepare('SELECT * FROM outputs WHERE id = ?').get(r.lastInsertRowid)));
+  });
+  app.put('/api/outputs/:id', requireUser, (req, res) => {
+    const r = db.prepare('SELECT * FROM outputs WHERE id = ?').get(Number(req.params.id));
+    if (!r) return res.status(404).json({ error: 'No such output' });
+    const prev = outRow(r);
+    const name = req.body.name === undefined ? prev.name : outputs.cleanName(req.body.name);
+    if (!name) return res.status(400).json({ error: 'Give the output a name.' });
+    const cfg = outputs.cleanConfig(req.body.config, prev.config);
+    saveOut(r.id, name, cfg);
+    bus.emit('config', r.token);
+    res.json(outRow(db.prepare('SELECT * FROM outputs WHERE id = ?').get(r.id)));
+  });
+  app.post('/api/outputs/:id/regenerate', requireUser, (req, res) => { // new secret link, old one stops working
+    const r = db.prepare('SELECT * FROM outputs WHERE id = ?').get(Number(req.params.id));
+    if (!r) return res.status(404).json({ error: 'No such output' });
+    db.prepare('UPDATE outputs SET token = ? WHERE id = ?').run(require('node:crypto').randomBytes(18).toString('hex'), r.id);
+    bus.emit('revoke', r.token);
+    log(req.user.id, 'output.regenerate', r.name);
+    res.json(outRow(db.prepare('SELECT * FROM outputs WHERE id = ?').get(r.id)));
+  });
+  app.delete('/api/outputs/:id', requireUser, (req, res) => {
+    const r = db.prepare('SELECT * FROM outputs WHERE id = ?').get(Number(req.params.id));
+    if (!r) return res.status(404).json({ error: 'No such output' });
+    if (db.prepare('SELECT COUNT(*) AS n FROM outputs').get().n <= 1) return res.status(400).json({ error: 'Keep at least one output.' });
+    db.prepare('DELETE FROM outputs WHERE id = ?').run(r.id);
+    bus.emit('revoke', r.token);
+    log(req.user.id, 'output.delete', r.name);
+    res.json({ ok: true });
+  });
 
   // ---- fonts (imported from Google Fonts) ----
   app.get('/api/fonts', (req, res) => res.json(db.prepare('SELECT id, family FROM fonts ORDER BY family COLLATE NOCASE').all()));
@@ -455,7 +503,7 @@ function createApp(db, opts = {}) {
 }
 
 // ---- live sync (WebSocket) ----
-function attachLive(server, db) {
+function attachLive(server, db, bus) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
   let liveState = null; // last payload published by an operator
   let seq = 0;
@@ -473,9 +521,13 @@ function attachLive(server, db) {
       if (auth.userFromToken(db, cookies[COOKIE])) role = 'operator';
     }
     if (!role) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
-    wss.handleUpgrade(req, socket, head, (ws) => { ws.role = role; wss.emit('connection', ws); });
+    wss.handleUpgrade(req, socket, head, (ws) => { ws.role = role; ws.token = role === 'output' ? url.searchParams.get('token') : null; wss.emit('connection', ws); });
   });
 
+  if (bus) {
+    bus.on('config', (tok) => { for (const c of clients) if (c.token === tok && c.readyState === 1) c.send(JSON.stringify({ type: 'config' })); });
+    bus.on('revoke', (tok) => { for (const c of clients) if (c.token === tok) c.close(4001, 'revoked'); });
+  }
   wss.on('connection', (ws) => {
     clients.add(ws);
     ws.isAlive = true;
@@ -512,7 +564,7 @@ function start({ port = Number(process.env.PORT) || 3000, dbFile = process.env.D
   const db = openDb(dbFile);
   const app = createApp(db, { fontDir: path.join(path.dirname(dbFile === ':memory:' ? os.tmpdir() + '/x' : dbFile), 'fonts'), mediaDir: path.join(path.dirname(dbFile === ':memory:' ? os.tmpdir() + '/x' : dbFile), 'media') });
   const server = http.createServer(app);
-  attachLive(server, db);
+  attachLive(server, db, app.locals.bus);
   return new Promise((resolve) => server.listen(port, () => resolve({ server, db, port: server.address().port })));
 }
 
