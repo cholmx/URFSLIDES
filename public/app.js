@@ -11,6 +11,23 @@ const S = {
   wsOpen: false, online: true, saveState: 'saved', conflict: null, thumb: 220, lastSeen: 0,
 };
 
+
+const P = {
+  plus: '<path d="M12 5v14M5 12h14"/>', pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/>', up: '<path d="M6 14l6-6 6 6"/>', down: '<path d="M6 10l6 6 6-6"/>',
+  history: '<path d="M4 12a8 8 0 1 0 2.4-5.7L4 8.5"/><path d="M4 4v4.5h4.5M12 8v4l3 2"/>', prev: '<path d="M18 5v14L7 12z" class="s"/>', next: '<path d="M6 5v14l11-7z" class="s"/>',
+  play: '<path d="M7 4.5v15l13-7.5z" class="s"/>', display: '<rect x="3" y="4" width="18" height="12" rx="2.5"/><path d="M8 20h8M12 16v4"/>',
+  music: '<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="16" r="2.5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3 6"/>',
+  list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
+};
+const GLYPH = { '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
+function icon(name) {
+  const w = document.createElement('span'); w.style.display = 'contents';
+  w.innerHTML = `<svg class="i${/class="s"/.test(P[name]) ? ' solid' : ''}" viewBox="0 0 24 24" aria-hidden="true">${P[name].replace(/ class="s"/g, '')}</svg>`;
+  return w.firstChild;
+}
+
 // ---------- tiny DOM helper ----------
 function h(tag, props, ...kids) {
   const el = document.createElement(tag);
@@ -19,7 +36,7 @@ function h(tag, props, ...kids) {
     if (k === 'class') el.className = v;
     else if (k === 'style') el.style.cssText = v;
     else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
-    else if (k === 'text') el.textContent = v;
+    else if (k === 'text') { if (GLYPH[v]) el.append(icon(GLYPH[v])); else el.textContent = v; }
     else if (k === 'dataset') Object.assign(el.dataset, v);
     else if (k in el && k !== 'list') el[k] = v;
     else el.setAttribute(k, v === true ? '' : v);
@@ -59,7 +76,9 @@ async function cachedGet(path, key) {
 function modal(title, body, buttons) {
   return new Promise((resolve) => {
     const dlg = h('dialog', {}, h('div', { class: 'dlg-h', text: title }), h('div', { class: 'dlg-b' }, body), h('div', { class: 'dlg-f' }));
-    const close = (v) => { dlg.close(); dlg.remove(); resolve(v); };
+    let done = false;
+    const close = (v) => { if (done) return; done = true; if (dlg.open) dlg.close(); dlg.remove(); resolve(v); };
+    dlg.addEventListener('close', () => close(null)); // closed from outside (e.g. a choice inside the sheet)
     for (const b of buttons) {
       dlg.querySelector('.dlg-f').append(h('button', { class: 'btn ' + (b.cls || ''), text: b.label, onclick: async () => {
         if (b.action) { const r = await b.action(); if (r === false) return; close(r === undefined ? b.value : r); } else close(b.value);
@@ -128,8 +147,9 @@ function renderAuth(mode) {
       location.reload();
     } catch (ex) { err.textContent = ex.offline ? 'You are offline.' : ex.message; }
   } },
-  h('h1', { text: setup ? 'Welcome! Create your church account' : 'Sign in' }),
-  h('p', { text: setup ? 'You will be the administrator and can add your team afterwards.' : S.church.name }),
+  h('span', { class: 'mark' }, icon('play')),
+  h('h1', { text: setup ? 'Welcome' : 'Sign in' }),
+  h('p', { text: setup ? 'Create your church account. You will be the administrator and can add your team afterwards.' : S.church.name }),
   setup && f.church, setup && f.name, f.email, f.pw, err,
   h('button', { class: 'btn primary', type: 'submit', text: setup ? 'Create account' : 'Sign in' }));
   root.replaceChildren(h('div', { class: 'auth' }, form));
@@ -139,17 +159,16 @@ function renderAuth(mode) {
 // ---------- main render ----------
 let $side, $main, $foot, $status, $liveWrap;
 function renderMain() {
-  const tab = (id, label) => h('button', { class: 'tab' + (S.view === id || (id === 'home' && S.view === 'item' && false) ? ' on' : ''), text: label, onclick: () => { S.view = id; renderMain(); } });
+  const tab = (id, label) => h('button', { class: 'tab' + ((S.view === id) || (id === 'home' && S.view === 'item') ? ' on' : ''), text: label, onclick: () => { S.view = id; renderMain(); } });
   const shell = h('div', { class: 'shell' },
-    h('div', { class: 'brand' }, h('span', { class: 'mark', text: '▶' }), 'Presenter'),
+    (() => { $side = h('div', { class: 'side' }); return $side; })(),
     h('div', { class: 'topbar' },
-      tab('home', 'Services'), tab('songs', 'Songs'),
+      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
-      h('button', { class: 'btn small', text: '🖥 Output', onclick: showOutputs }),
-      S.user.isAdmin && h('button', { class: 'btn small', text: 'Team', onclick: showTeam }),
-      h('button', { class: 'btn small', text: S.user.name + ' ▾', onclick: showAccount })),
-    (() => { $side = h('div', { class: 'side' }); return $side; })(),
+      h('button', { class: 'btn small', onclick: showOutputs }, icon('display'), 'Output'),
+      S.user.isAdmin && h('button', { class: 'btn small', onclick: showTeam }, icon('users'), 'Team'),
+      h('button', { class: 'btn small', text: S.user.name, onclick: showAccount })),
     (() => { $main = h('div', { class: 'main' }); return $main; })(),
     (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
   root.replaceChildren(shell);
@@ -177,12 +196,13 @@ function renderFoot() {
 // ----- sidebar -----
 function renderSide() {
   const svc = S.svc;
-  const head = h('div', { class: 'svc-head' },
+  const head = h('div', {}, h('div', { class: 'brand' }, h('span', { class: 'mark' }, icon('play')), 'Presenter'), h('div', { class: 'svc-head' },
+    h('div', { class: 'eyebrow', text: svc ? (svc.date || 'Service') : 'Service' }),
     h('h3', { text: svc ? svc.title : 'No service open' }),
     svc && h('div', { class: 'svc-tools' },
       h('button', { class: 'icon', title: 'Add item', text: '＋', onclick: addItemDialog }),
       h('button', { class: 'icon', title: 'Rename service', text: '✎', onclick: renameService }),
-      h('button', { class: 'icon', title: 'Version history', text: '↺', onclick: showHistory })));
+      h('button', { class: 'icon', title: 'Version history', text: '↺', onclick: showHistory }))));
   const list = h('div', { class: 'items' });
   if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
   else {
@@ -199,7 +219,7 @@ function renderSide() {
       sortable(el, list, (from, to) => moveGroup(svc.groups.findIndex((x) => x.id === from), svc.groups.findIndex((x) => x.id === to)));
       list.append(el);
     });
-    list.append(h('button', { class: 'additem', onclick: addItemDialog }, '＋ Add Item'));
+    list.append(h('button', { class: 'additem', onclick: addItemDialog }, icon('plus'), 'Add Item'));
   }
   $liveWrap = h('div', { class: 'liveboxwrap' },
     h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
@@ -257,11 +277,11 @@ function renderItem() {
   const notes = h('textarea', { class: 'notes', placeholder: 'Operator notes (never shown on any output)…', rows: 1, value: g.notes || '', onchange: (e) => { g.notes = e.target.value; touch(); } });
   const grid = h('div', { class: 'grid' });
   g.slides.forEach((s, i) => grid.append(slideCard(g, s, i)));
-  grid.append(h('div', { class: 'slide add', onclick: () => editSlide(g, null), text: '＋ Add slide' }));
+  grid.append(h('div', { class: 'slide add', onclick: () => editSlide(g, null) }, h('div', { class: 'sh' }, h('span', { class: 'lab', text: '.' })), h('div', { class: 'thumb' }, icon('plus'), 'Add slide')));
   $main.replaceChildren(...[
     S.conflict ? conflictBanner() : null,
     h('div', { class: 'view-head' },
-      h('h2', {}, h('span', { class: 'gdot', style: `display:inline-block;width:12px;height:12px;border-radius:4px;margin-right:10px;background:${t.color}` }), g.title || t.label),
+      h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
       h('span', { class: 'sub', text: t.label }),
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     notes, grid].filter(Boolean));
@@ -272,7 +292,7 @@ function slideCard(g, s, i) {
   const isSong = g.type === 'song';
   const color = isSong ? kindColor(s.kind) : '#8b93a1';
   const badge = isSong ? (KIND_BADGE[s.kind] || (/\d+/.exec(s.label) || [''])[0]) : String(i + 1);
-  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `border-color:${isSong ? color + '88' : 'var(--line)'}`, onclick: () => goLive(g.id, s.id) },
+  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: () => goLive(g.id, s.id) },
     h('div', { class: 'sh', style: `color:${color}` },
       h('span', { class: 'lab', text: s.label || (g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
       h('button', { class: 'icon', title: 'Edit', text: '✎', onclick: (e) => { e.stopPropagation(); editSlide(g, s); } }),
@@ -296,12 +316,12 @@ function renderSongs() {
   const songs = S.songs.filter((s) => !q || s.title.toLowerCase().includes(q) || s.lyrics.toLowerCase().includes(q));
   const search = h('input', { type: 'search', placeholder: 'Search songs and lyrics…', value: S.songQuery, style: 'max-width:340px', oninput: (e) => { S.songQuery = e.target.value; const pos = e.target.selectionStart; renderSongs(); const i = $main.querySelector('input[type=search]'); i.focus(); i.setSelectionRange(pos, pos); } });
   $main.replaceChildren(
-    h('div', { class: 'view-head' }, h('h2', { text: 'Songs' }), search, h('button', { class: 'btn primary', text: '＋ New song', onclick: () => songDialog(null) })),
+    h('div', { class: 'view-head' }, h('h2', { text: 'Songs' }), search, h('button', { class: 'btn primary', onclick: () => songDialog(null) }, icon('plus'), 'New song')),
     songs.length ? h('table', { class: 'list' },
       h('thead', {}, h('tr', {}, ['Title', 'Sections', 'CCLI', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, songs.map((s) => h('tr', { class: 'row', onclick: () => songDialog(s) },
         h('td', {}, h('b', { text: s.title })),
-        h('td', {}, h('span', { class: 'sections' }, s.sections.map((x) => h('span', { class: 'chip', style: `color:${kindColor(x.kind)};border-color:${kindColor(x.kind)}88`, text: x.label })))),
+        h('td', {}, h('span', { class: 'sections' }, s.sections.map((x) => h('span', { class: 'chip', style: `color:${kindColor(x.kind)}`, text: x.label })))),
         h('td', { class: 'sub', text: s.ccli }),
         h('td', {}, S.svc && h('button', { class: 'btn small', text: 'Add to service', onclick: (e) => { e.stopPropagation(); addSongToService(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Delete “${s.title}” from the library? Services that already use it keep their copy.`)) { await api('/songs/' + s.id, { method: 'DELETE' }); S.songs = S.songs.filter((x) => x.id !== s.id); cache.set('songs', S.songs); renderSongs(); } } })))))
@@ -316,7 +336,7 @@ async function songDialog(song) {
     lyrics: h('textarea', { rows: 12, placeholder: 'Paste lyrics. Separate sections with a blank line.\nStart a section with a label like “Verse 1”, “Chorus” or “Bridge”.\nWrite just “Chorus” later to repeat it.', value: song ? song.lyrics : '' }),
   };
   const summary = h('div', { class: 'sections' });
-  const upd = () => { summary.replaceChildren(...parseLyrics(f.lyrics.value).map((s) => h('span', { class: 'chip', style: `color:${kindColor(s.kind)};border-color:${kindColor(s.kind)}`, text: s.label }))); };
+  const upd = () => { summary.replaceChildren(...parseLyrics(f.lyrics.value).map((s) => h('span', { class: 'chip', style: `color:${kindColor(s.kind)}`, text: s.label }))); };
   f.lyrics.addEventListener('input', upd); upd();
   const err = h('div', { class: 'err' });
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(560px,86vw)' },
@@ -523,7 +543,7 @@ function refreshLive() {
     const on = el.dataset.id === S.live.slideId && S.live.mode === 'slide';
     el.classList.toggle('live', on);
     const sh = el.querySelector('.sh'); const c = el.dataset.kindcolor || '#8b93a1';
-    if (sh) { sh.style.background = on ? c : ''; sh.style.color = on ? '#0b0b0b' : c; }
+    if (sh) { sh.style.background = on ? c : ''; sh.style.color = on ? '#fff' : c; el.style.setProperty('--ring', c); }
   });
   document.querySelectorAll('.item[data-id]').forEach((el) => el.classList.toggle('liveitem', el.dataset.id === S.live.groupId && S.live.mode === 'slide'));
 }

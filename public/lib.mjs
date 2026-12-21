@@ -1,21 +1,21 @@
 // Shared helpers (used by the operator app, the output page and tests).
 
 export const SECTION_KINDS = {
-  verse:     { label: 'Verse',      color: '#3b82f6' },
-  prechorus: { label: 'Pre-chorus', color: '#a855f7' },
-  chorus:    { label: 'Chorus',     color: '#22c55e' },
-  bridge:    { label: 'Bridge',     color: '#f59e0b' },
-  intro:     { label: 'Intro',      color: '#9ca3af' },
-  ending:    { label: 'Ending',     color: '#9ca3af' },
-  tag:       { label: 'Tag',        color: '#ef4444' },
+  verse:     { label: 'Verse',      color: '#0a84ff' },
+  prechorus: { label: 'Pre-chorus', color: '#bf5af2' },
+  chorus:    { label: 'Chorus',     color: '#30b350' },
+  bridge:    { label: 'Bridge',     color: '#ff9f0a' },
+  intro:     { label: 'Intro',      color: '#8e8e93' },
+  ending:    { label: 'Ending',     color: '#8e8e93' },
+  tag:       { label: 'Tag',        color: '#ff453a' },
 };
 
 export const GROUP_TYPES = {
-  song:          { label: 'Song',          color: '#3b82f6' },
-  sermon:        { label: 'Sermon',        color: '#8b5cf6' },
-  looping:       { label: 'Looping',       color: '#14b8a6' },
-  announcements: { label: 'Announcements', color: '#f59e0b' },
-  welcome:       { label: 'Welcome',       color: '#ec4899' },
+  song:          { label: 'Song',          color: '#0a84ff' },
+  sermon:        { label: 'Sermon',        color: '#bf5af2' },
+  looping:       { label: 'Looping',       color: '#5ac8fa' },
+  announcements: { label: 'Announcements', color: '#ff9f0a' },
+  welcome:       { label: 'Welcome',       color: '#ff375f' },
 };
 
 export const kindColor = (kind) => (SECTION_KINDS[kind] || {}).color || 'transparent';
