@@ -5,6 +5,7 @@
   "description": "Simple, cloud-based worship presentation software",
   "main": "server/index.js",
   "scripts": {
+    "build": "node -e \"console.log('No build step: the app is plain JavaScript served as-is.')\"",
     "start": "node --disable-warning=ExperimentalWarning server/index.js",
     "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
   },
