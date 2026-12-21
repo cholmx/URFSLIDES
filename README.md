@@ -75,6 +75,13 @@ slides and announcements, with a live operator view and a separate projector out
 - The phone needs an internet connection (it talks to the server like the other screens).
 - The QR generator is built in (no external service), so the link never leaves your server.
 
+## Added in phase 8: Google Slides / PowerPoint import
+
+- **Import slides** (Home tile, or the Import button inside any non-song item): choose a `.pptx` file, or paste a Google Slides link whose sharing is "Anyone with the link" (Viewer). In Google Slides you can also use File → Download → Microsoft PowerPoint (.pptx).
+- You get a preview of every slide with tick boxes. Text becomes a text slide (the slide title becomes its label); pictures become full-screen picture slides (and are added to the media library, de-duplicated). Choose a new item type (Announcements, Sermon, Looping) or append to the open item.
+- The file is read in your browser. The server only fetches the link from Google, and only from google.com hosts. Private decks get a clear "set sharing" message.
+- Not imported: layouts/backgrounds, animations, videos, charts, and pictures that are not JPG/PNG/GIF/WebP. Slides that mix text and a picture become a text slide followed by a picture slide.
+
 ## Run it
 Requires Node 22.5+ (uses the built-in SQLite).
 

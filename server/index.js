@@ -362,6 +362,35 @@ function createApp(db, opts = {}) {
     res.json({ ok: true });
   });
 
+  // ---- Google Slides import: fetch a link-shared deck as .pptx (the browser can't, CORS); the app reads the file itself ----
+  const GOOGLE_HOST = /(^|\.)(google\.com|googleusercontent\.com)$/;
+  app.post('/api/import/google-slides', async (req, res) => {
+    const m = /^https:\/\/docs\.google\.com\/presentation\/d\/([A-Za-z0-9_-]{20,100})/.exec(String(req.body.url || '').trim());
+    if (!m) return res.status(400).json({ error: 'Paste a Google Slides link, like https://docs.google.com/presentation/d/…' });
+    let url = `https://docs.google.com/presentation/d/${m[1]}/export/pptx`;
+    try {
+      let r;
+      for (let hop = 0; hop < 6; hop++) {
+        r = await fetchImpl(url, { redirect: 'manual', headers: { 'User-Agent': 'Mozilla/5.0 (compatible; slide-import)' } });
+        if (r.status >= 300 && r.status < 400 && r.headers.get('location')) {
+          const next = new URL(r.headers.get('location'), url);
+          if (next.protocol !== 'https:' || !GOOGLE_HOST.test(next.hostname)) return res.status(502).json({ error: 'Google sent us somewhere unexpected.' });
+          if (next.hostname === 'accounts.google.com') return res.status(403).json({ error: 'That deck is private. In Google Slides choose Share → General access → “Anyone with the link” (Viewer), then try again — or download it as .pptx and upload the file.' });
+          url = next.toString(); continue;
+        }
+        break;
+      }
+      if (!r.ok) return res.status(r.status === 404 ? 404 : 403).json({ error: r.status === 404 ? 'Google couldn’t find that presentation.' : 'Google wouldn’t share that deck. Set sharing to “Anyone with the link” (Viewer), or upload the .pptx file instead.' });
+      const len = Number(r.headers.get('content-length') || 0);
+      if (len > 80 * 1024 * 1024) return res.status(413).json({ error: 'That deck is too large to import (80 MB limit).' });
+      const buf = Buffer.from(await r.arrayBuffer());
+      if (buf.length > 80 * 1024 * 1024) return res.status(413).json({ error: 'That deck is too large to import (80 MB limit).' });
+      if (buf.length < 4 || buf[0] !== 0x50 || buf[1] !== 0x4b) return res.status(403).json({ error: 'Google didn’t return a presentation. Set sharing to “Anyone with the link” (Viewer), or upload the .pptx file instead.' });
+      log(req.user.id, 'import.google-slides', m[1].slice(0, 6) + '…');
+      res.type('application/octet-stream').send(buf);
+    } catch { res.status(502).json({ error: 'Couldn’t reach Google. Check the connection, or upload the .pptx file instead.' }); }
+  });
+
   // ---- media library ----
   const mediaRow = (r) => ({ id: r.id, name: r.name, type: r.type, file: r.file, size: r.size, addedAt: r.added_at });
   app.get('/api/media', (req, res) => res.json(db.prepare('SELECT * FROM media ORDER BY id DESC').all().map(mediaRow)));

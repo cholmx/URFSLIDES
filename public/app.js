@@ -1,4 +1,5 @@
 import { qrSvg } from '/qr.mjs';
+import { parsePptx } from '/pptx.mjs';
 import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const root = document.getElementById('app');
@@ -27,7 +28,7 @@ const P = {
   check: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>', phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>', keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>',
   warn: '<path d="M12 4l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
 };
-const GLYPH = { '▮': 'pause',  '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
+const GLYPH = { '⇪': 'upload', '▮': 'pause',  '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
 function icon(name) {
   const w = document.createElement('span'); w.style.display = 'contents';
   w.innerHTML = `<svg class="i${/class="s"/.test(P[name]) ? ' solid' : ''}" viewBox="0 0 24 24" aria-hidden="true">${P[name].replace(/ class="s"/g, '')}</svg>`;
@@ -286,6 +287,7 @@ function renderHome() {
     h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
+      tile('⇪', 'Import slides', () => importSlidesDialog(null)),
       tile('🖥', 'Output link', showOutputs),
       S.user.isAdmin && tile('👥', 'Team', showTeam))),
     h('h3', { class: 'section', text: 'Services' }),
@@ -315,6 +317,7 @@ function renderItem() {
       ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => scriptureDialog(g) }, icon('book'), 'Scripture'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => addMediaSlides(g) }, icon('image'), 'Media'),
+      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides'),
       g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'),
       h('button', { class: 'btn small', onclick: () => pickTheme(g) }, icon('palette'), 'Theme'),
@@ -1525,6 +1528,67 @@ async function showRemote() {
   draw();
   const poll = setInterval(async () => { try { info = { ...info, ...(await api('/remote')) }; const e = document.getElementById('rconn'); if (e) e.textContent = count(); } catch { /* offline */ } }, 3000);
   await modal('Phone remote', wrap, [{ label: 'Done', cls: 'primary', value: null }]); clearInterval(poll);
+}
+
+// ================= Import from Google Slides / PowerPoint =================
+async function importSlidesDialog(target) {
+  if (!S.svc) return toast('Open or create a service first.');
+  const file = h('input', { type: 'file', accept: '.pptx,application/vnd.openxmlformats-officedocument.presentationml.presentation' });
+  const link = h('input', { type: 'text', placeholder: 'https://docs.google.com/presentation/d/…', autocomplete: 'off' });
+  const msg = h('div', { class: 'sub' }); const list = h('div', { class: 'implist' }); const opts = h('div', { class: 'scrip' });
+  let deck = null, deckName = 'Imported slides'; const urls = [];
+  const kind = h('select', {}, [['announcements', 'Announcements'], ['sermon', 'Sermon'], ['looping', 'Looping']].map(([v, l]) => h('option', { value: v, text: l })));
+  const title = h('input', { type: 'text', value: deckName }); const pics = h('input', { type: 'checkbox', checked: true });
+  const read = async (getBuf, name) => {
+    msg.className = 'sub'; msg.textContent = 'Reading…'; list.replaceChildren(); opts.replaceChildren(); deck = null;
+    try {
+      deck = await parsePptx(await getBuf()); deckName = name; title.value = name;
+      if (!deck.slides.length) throw new Error('No slides were found in that file.');
+      urls.splice(0).forEach((u) => URL.revokeObjectURL(u));
+      deck.slides.forEach((s) => { s.use = !!(s.body || s.images.length); });
+      list.replaceChildren(...deck.slides.map((s) => {
+        const th = h('div', { class: 'ithumb' }); if (s.images[0]) s.images[0].bytes().then((b) => { const u = URL.createObjectURL(new Blob([b])); urls.push(u); th.style.backgroundImage = `url(${u})`; });
+        return h('label', { class: 'improw' }, h('input', { type: 'checkbox', checked: s.use, onchange: (e) => { s.use = e.target.checked; } }), th,
+          h('div', { class: 'imptxt' }, h('b', { text: `${s.n}. ${s.title || (s.body ? s.body.split('\n')[0].slice(0, 50) : s.images.length ? 'Picture' : 'Empty slide')}` }),
+            h('div', { class: 'sub', text: [s.body ? s.body.replace(/\s+/g, ' ').slice(0, 90) : '', s.images.length ? `${s.images.length} picture${s.images.length > 1 ? 's' : ''}` : '', s.skipped ? `${s.skipped} unsupported picture${s.skipped > 1 ? 's' : ''} skipped` : ''].filter(Boolean).join(' · ') || 'Nothing to import' })));
+      }));
+      opts.replaceChildren(...[!target && h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Add as a new item', kind), h('label', { class: 'f' }, 'Item name', title)), h('label', { class: 'chk' }, pics, ' Import pictures as full-screen picture slides')].filter(Boolean));
+      msg.textContent = `${deck.slides.length} slide${deck.slides.length > 1 ? 's' : ''} found. Untick any you don’t want.`;
+    } catch (e) { msg.className = 'bad'; msg.textContent = e.message || 'Couldn’t read that file.'; deck = null; }
+  };
+  file.onchange = () => { const f = file.files[0]; if (f) read(async () => f.arrayBuffer(), f.name.replace(/\.pptx$/i, '')); };
+  const fromLink = h('button', { class: 'btn small', text: 'Get from Google', onclick: () => {
+    const u = link.value.trim(); if (!u) return;
+    read(async () => {
+      const res = await fetch('/api/import/google-slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: u }), credentials: 'same-origin' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t get that deck.'); return res.arrayBuffer();
+    }, 'Google Slides import');
+  } });
+  const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: 'In Google Slides: File → Download → Microsoft PowerPoint (.pptx), then choose the file below. Or share the deck as “Anyone with the link” (Viewer) and paste its link.' }),
+    h('label', { class: 'f' }, 'PowerPoint / Google Slides file (.pptx)', file), h('label', { class: 'f' }, 'Or a Google Slides link', h('div', { class: 'row' }, link, fromLink)), msg, list, opts);
+  const r = await modal('Import slides', body, [{ label: 'Cancel', value: null }, { label: 'Import', cls: 'primary', action: async () => {
+    if (!deck) { toast('Choose a file or paste a link first.'); return false; }
+    const chosen = deck.slides.filter((s) => s.use); if (!chosen.length) { toast('Nothing selected.'); return false; }
+    const uploaded = new Map(); let failed = 0; const slides = [];
+    for (const [i, s] of chosen.entries()) {
+      msg.className = 'sub'; msg.textContent = `Importing slide ${i + 1} of ${chosen.length}…`;
+      if (s.body) slides.push({ id: uid(), kind: '', label: (s.title || '').slice(0, 60), text: s.body.slice(0, 3900), ref: '' });
+      if (pics.checked) for (const im of s.images) {
+        let m = uploaded.get(im.path);
+        if (!m) { try { const f = new File([await im.bytes()], `${deckName} – slide ${s.n}.${im.ext}`.slice(0, 120)); m = await uploadFile(f, () => {}); if (!S.media.some((x) => x.id === m.id)) S.media.unshift(m); uploaded.set(im.path, m); } catch { failed++; continue; } }
+        slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: 'image', name: m.name, fit: 'contain', loop: false, mute: false } });
+      }
+    }
+    cache.set('media', S.media);
+    if (!slides.length) { msg.className = 'bad'; msg.textContent = 'Nothing could be imported from the selected slides.'; return false; }
+    if (target) { target.slides.push(...slides); S.itemId = target.id; }
+    else { const g = { id: uid(), type: kind.value, title: title.value.trim() || 'Imported slides', notes: '', slides }; if (g.type === 'looping') g.loop = { on: true, seconds: 8 }; S.svc.groups.push(g); S.itemId = g.id; }
+    S.view = 'item'; touch(); renderMain();
+    toast(`Imported ${slides.length} slide${slides.length > 1 ? 's' : ''}${failed ? ` (${failed} picture${failed > 1 ? 's' : ''} couldn’t be uploaded)` : ''}`);
+    return true;
+  } }]);
+  urls.forEach((u) => URL.revokeObjectURL(u));
+  return r;
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

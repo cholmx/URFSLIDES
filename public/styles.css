@@ -299,3 +299,10 @@ dialog.searchdlg{width:min(620px,92vw);margin:12vh auto auto;padding:12px;border
 .remote{display:flex;gap:20px;align-items:flex-start;width:min(640px,90vw);flex-wrap:wrap}
 .remote .qr{background:#fff;border-radius:12px;padding:6px;line-height:0;flex:none}
 .remote .rtext{flex:1;min-width:220px;display:flex;flex-direction:column;gap:10px}
+
+/* ---- slide import ---- */
+.implist{max-height:34vh;overflow:auto;display:flex;flex-direction:column;gap:4px}
+.improw{display:flex;gap:10px;align-items:center;padding:6px 8px;border-radius:9px;background:var(--fill);cursor:pointer}
+.ithumb{width:64px;height:36px;border-radius:5px;background:var(--fill2) center/cover no-repeat;flex:none}
+.imptxt{min-width:0;flex:1}.imptxt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.imptxt .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
