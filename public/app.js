@@ -23,7 +23,7 @@ const P = {
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 8h6"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" class="s"/>', pause: '<path d="M8 5v14M16 5v14"/>', restart: '<path d="M4 12a8 8 0 1 1 2.5 5.8"/><path d="M4 18v-5h5"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', speaker: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/>',
-  keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>', keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>',
   warn: '<path d="M12 4l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
 };
 const GLYPH = { '▮': 'pause',  '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
@@ -175,6 +175,7 @@ function renderMain() {
       h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('scripture', 'Scripture'), tab('media', 'Media'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
+      h('button', { class: 'btn small', title: 'Pre-service checklist', onclick: showChecklist }, icon('check'), 'Checklist'),
       h('button', { class: 'btn small', title: 'Search (/ or Ctrl+K)', onclick: openSearch }, icon('search'), 'Search'),
       h('button', { class: 'btn small', title: 'Keyboard shortcuts', onclick: showKeys }, icon('keyboard')),
       h('button', { class: 'btn small', onclick: showOutputs }, icon('display'), 'Output'),
@@ -464,7 +465,14 @@ async function retrySave() {
   const snapshot = JSON.stringify([svc.title, svc.date, svc.groups, svc.theme]);
   try {
     const r = await api('/services/' + svc.id, { method: 'PUT', body: { title: svc.title, date: svc.date, groups: svc.groups, theme: svc.theme || '', baseVersion: svc.version } });
-    if (S.svc === svc) {
+    if (S.svc === svc && r.merged) { // combined with a teammate's changes on the server
+      if (snapshot === JSON.stringify([svc.title, svc.date, svc.groups, svc.theme])) {
+        Object.assign(svc, { groups: r.groups, title: r.title, date: r.date, theme: r.theme, version: r.version, updatedAt: r.updatedAt });
+        S.dirty = false; S.saveState = 'saved'; cache.del('pending_' + svc.id); cache.set('svc_' + svc.id, r);
+        if (!groupById(S.itemId)) S.itemId = svc.groups[0] && svc.groups[0].id;
+        renderSide(); renderCenter(); refreshLive(); toast('Combined with changes from ' + (r.mergedWith || 'a teammate'));
+      } else setTimeout(retrySave, 100);
+    } else if (S.svc === svc) {
       svc.version = r.version; svc.updatedAt = r.updatedAt;
       if (snapshot === JSON.stringify([svc.title, svc.date, svc.groups, svc.theme])) { S.dirty = false; S.saveState = 'saved'; cache.del('pending_' + svc.id); }
       else { cache.set('pending_' + svc.id, { title: svc.title, date: svc.date, groups: svc.groups, theme: svc.theme || '', baseVersion: svc.version }); setTimeout(retrySave, 100); }
@@ -472,15 +480,17 @@ async function retrySave() {
       const row = S.services.find((x) => x.id === svc.id); if (row) { row.title = svc.title; row.updatedAt = r.updatedAt; row.version = r.version; }
     }
   } catch (e) {
-    if (e.status === 409) { S.conflict = e.data.current; S.saveState = 'conflict'; renderCenter(); }
+    if (e.status === 409) { S.conflict = { current: e.data.current, merged: e.data.merged, conflicts: e.data.conflicts, by: e.data.by }; S.saveState = 'conflict'; renderCenter(); if (e.data.conflicts) reviewConflict(); }
     else if (e.offline) S.saveState = 'offline';
     else { S.saveState = 'offline'; toast('Could not save: ' + e.message); }
   } finally { saving = false; updateStatus(); }
 }
 function conflictBanner() {
-  return h('div', { class: 'banner' }, h('span', { text: 'Someone else changed this service while you were editing.' }), h('div', { class: 'spacer' }),
-    h('button', { class: 'btn small', text: 'Use their version', onclick: () => { cache.del('pending_' + S.svc.id); S.svc = S.conflict; S.conflict = null; S.dirty = false; S.saveState = 'saved'; renderMain(); } }),
-    h('button', { class: 'btn small primary', text: 'Keep mine', onclick: () => { S.svc.version = S.conflict.version; S.conflict = null; S.saveState = 'unsaved'; renderMain(); retrySave(); } }));
+  const C = S.conflict;
+  return h('div', { class: 'banner' }, h('span', { text: C.conflicts ? 'You and ' + (C.by || 'a teammate') + ' changed the same items.' : 'Someone else changed this service while you were editing.' }), h('div', { class: 'spacer' }),
+    C.conflicts && h('button', { class: 'btn small primary', text: 'Review', onclick: reviewConflict }),
+    h('button', { class: 'btn small', text: 'Use their version', onclick: () => { cache.del('pending_' + S.svc.id); S.svc = C.current; S.conflict = null; S.dirty = false; S.saveState = 'saved'; S.snap = snapNow(); renderMain(); } }),
+    h('button', { class: 'btn small' + (C.conflicts ? '' : ' primary'), text: 'Keep mine', onclick: () => { S.svc.version = C.current.version; S.conflict = null; S.saveState = 'unsaved'; renderMain(); retrySave(); } }));
 }
 async function pollRemote() {
   if (!S.svc || S.dirty || saving || S.conflict || document.querySelector('dialog[open]')) return;
@@ -923,14 +933,16 @@ const KIND_LABEL = { main: 'Main screen (projector)', stream: 'Stream / overflow
 const POS_PRESETS = { 'Lower third': { pos: 'bottom', band: 30, inset: 6, width: 88 }, 'Wide lower': { pos: 'bottom', band: 24, inset: 4, width: 96 }, 'Top banner': { pos: 'top', band: 24, inset: 5, width: 92 }, 'Upper third': { pos: 'top', band: 34, inset: 6, width: 88 }, 'Full frame': { pos: 'middle', band: 80, inset: 6, width: 88 } };
 async function showOutputs() {
   try { S.outputs = await api('/outputs'); } catch { /* offline: use what we have */ }
-  let selId = S.outputs[0] && S.outputs[0].id;
+  let selId = S.outputs[0] && S.outputs[0].id; let live = {};
+  const refreshStatus = async () => { try { const st = await api('/outputs/status'); live = Object.fromEntries(st.outputs.map((o) => [o.id, o.connected])); if (wrap.isConnected) redraw(true); } catch { /* offline */ } };
   const wrap = h('div', { class: 'outs' });
-  const redraw = () => {
+  const redraw = (keepFocus) => {
+    if (keepFocus && wrap.contains(document.activeElement) && ['INPUT', 'SELECT'].includes(document.activeElement.tagName)) return;
     const o = S.outputs.find((x) => x.id === selId) || S.outputs[0]; if (!o) return;
     const c = o.config;
     const url = `${location.origin}/output/${o.token}`;
     const save = async (patch, name) => { try { const r = await api('/outputs/' + o.id, { method: 'PUT', body: { ...(name !== undefined ? { name } : {}), config: patch } }); Object.assign(o, r); redraw(); } catch (e) { toast(e.message); } };
-    const list = h('div', { class: 'olist' }, S.outputs.map((x) => h('button', { class: 'oitem' + (x.id === o.id ? ' sel' : ''), onclick: () => { selId = x.id; redraw(); } }, h('b', { text: x.name }), h('span', { class: 'sub', text: KIND_LABEL[x.config.kind].split(' (')[0] + ' · ' + x.config.ratio }))),
+    const list = h('div', { class: 'olist' }, S.outputs.map((x) => h('button', { class: 'oitem' + (x.id === o.id ? ' sel' : ''), onclick: () => { selId = x.id; redraw(); } }, h('b', {}, h('span', { class: 'ldot ' + (live[x.id] ? 'on' : '') }), x.name), h('span', { class: 'sub', text: (x.config.mirrorOf ? 'Backup · ' : '') + KIND_LABEL[x.config.kind].split(' (')[0] + ' · ' + x.config.ratio + (live[x.id] ? ' · connected' : ' · not open') }))),
       h('button', { class: 'btn small', onclick: async () => { const r = await api('/outputs', { method: 'POST', body: { name: 'Output ' + (S.outputs.length + 1), config: { kind: 'stream', transparent: true } } }); S.outputs.push(r); selId = r.id; redraw(); } }, icon('plus'), 'Add output'));
     const name = h('input', { type: 'text', value: o.name, onchange: (e) => e.target.value.trim() && save({}, e.target.value.trim()) });
     const kind = h('select', { onchange: (e) => save({ kind: e.target.value, ...(e.target.value === 'stream' ? { transparent: true } : {}) }) }, Object.entries(KIND_LABEL).map(([k, l]) => h('option', { value: k, text: l, selected: c.kind === k })));
@@ -941,9 +953,10 @@ async function showOutputs() {
     const pv = h('div', { class: 'opv' + (c.transparent ? ' clear' : ''), style: `aspect-ratio:${c.ratio.replace(':', '/')}` }, h('div', { class: 'opv-band', style: `height:${c.band}%;width:${c.width}%;${c.pos === 'top' ? `top:${c.inset}%` : c.pos === 'bottom' ? `bottom:${c.inset}%` : 'top:50%;transform:translate(-50%,-50%)'};left:50%;${c.pos === 'middle' ? '' : 'transform:translateX(-50%)'}` }, h('span', { text: 'Amazing grace, how sweet the sound' })));
     const slider = (label, key, lo, hi) => { const out = h('span', { class: 'sub', text: c[key] + '%' }); return h('label', { class: 'f' }, h('span', { class: 'row' }, label, out), h('input', { type: 'range', min: lo, max: hi, value: c[key], oninput: (e) => { out.textContent = e.target.value + '%'; }, onchange: (e) => save({ [key]: Number(e.target.value) }) })); };
     const posSeg = h('div', { class: 'seg2' }, ['top', 'middle', 'bottom'].map((p) => h('button', { class: 'btn small' + (c.pos === p ? ' primary' : ''), text: p[0].toUpperCase() + p.slice(1), onclick: () => save({ pos: p }) })));
-    const stream = c.kind === 'stream';
+    const stream = c.kind === 'stream' && !c.mirrorOf;
+    const mirror = h('select', { onchange: (e) => save({ mirrorOf: Number(e.target.value) }) }, h('option', { value: 0, text: 'No — it has its own layout', selected: !c.mirrorOf }), S.outputs.filter((x) => x.id !== o.id && !x.config.mirrorOf).map((x) => h('option', { value: x.id, text: 'Yes — a backup of ' + x.name, selected: c.mirrorOf === x.id })));
     wrap.replaceChildren(list, h('div', { class: 'oedit' },
-      h('label', { class: 'f' }, 'Name', name), h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Type', kind), h('label', { class: 'f' }, 'Aspect ratio', ratio)),
+      h('label', { class: 'f' }, 'Name', name), h('label', { class: 'f' }, 'Backup screen?', mirror), c.mirrorOf ? h('div', { class: 'sub', text: 'Shows exactly what the main screen shows, with the same layout. Keep its link open on a second computer in case the first one fails.' }) : null, !c.mirrorOf && h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Type', kind), h('label', { class: 'f' }, 'Aspect ratio', ratio)),
       stream && h('label', { class: 'chk' }, clear, ' Transparent background (text only — pictures and video stay solid)'),
       c.kind !== 'stage' && h('label', { class: 'chk' }, audio, ' Plays sound (music and video) from this output'),
       c.kind === 'stage' && h('div', { class: 'sub', text: 'Shows the current slide text, the next slide and a clock. Pictures and video appear as a label.' }),
@@ -958,8 +971,8 @@ async function showOutputs() {
         S.outputs.length > 1 && h('button', { class: 'btn small danger', text: 'Delete', onclick: async () => { if (await confirmBox(`Delete “${o.name}”?`)) { await api('/outputs/' + o.id, { method: 'DELETE' }); S.outputs = S.outputs.filter((x) => x.id !== o.id); selId = S.outputs[0].id; redraw(); } } })),
       stream && h('div', { class: 'sub', text: 'In OBS or vMix add a Browser source with this link, sized to match the ratio. Anyone with the link can view the output, so keep it private.' })));
   };
-  redraw();
-  await modal('Outputs', wrap, [{ label: 'Done', cls: 'primary', value: null }]);
+  redraw(); refreshStatus(); const poll = setInterval(refreshStatus, 4000);
+  await modal('Outputs', wrap, [{ label: 'Done', cls: 'primary', value: null }]); clearInterval(poll);
   cache.set('outputs', S.outputs);
 }
 async function showTeam() {
@@ -1332,6 +1345,125 @@ function openSearch() {
   document.body.append(dlg); dlg.showModal(); input.focus(); draw();
 }
 
+
+// ================= Phase 6: reliability =================
+const itemName = (g) => g.title || GROUP_TYPES[g.type].label;
+const dlFile = (name, data, type = 'application/json') => { const a = h('a', { href: URL.createObjectURL(new Blob([typeof data === 'string' ? data : JSON.stringify(data, null, 1)], { type })), download: name }); document.body.append(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500); };
+const slug = (t) => (t || 'service').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'service';
+
+// ---- conflict review (changes that clash with a teammate's) ----
+function describeGroup(g) { return g ? `${g.slides.length} slide${g.slides.length === 1 ? '' : 's'}${g.slides[0] && g.slides[0].text ? ' · “' + g.slides[0].text.replace(/\s+/g, ' ').slice(0, 40) + '”' : ''}` : 'deleted'; }
+async function reviewConflict() {
+  const C = S.conflict; if (!C || !C.conflicts) return;
+  const choice = Object.fromEntries(C.conflicts.map((c) => [c.id, 'mine']));
+  const rows = C.conflicts.map((c) => {
+    const name = 'c' + c.id;
+    const mk = (v, label, g) => h('label', { class: 'copt' }, h('input', { type: 'radio', name, checked: choice[c.id] === v, onchange: () => { choice[c.id] = v; } }), h('span', {}, h('b', { text: label }), h('div', { class: 'sub', text: describeGroup(g) })));
+    return h('div', { class: 'crow' }, h('div', { class: 'ctitle', text: c.title || 'Item' }), h('div', { class: 'cgrid' }, mk('mine', 'Keep mine', c.mine), mk('theirs', 'Keep ' + (C.by || 'their') + (C.by ? '’s' : '') + ' version', c.theirs)));
+  });
+  const r = await modal('Both of you changed these items', h('div', { class: 'scrip' }, h('div', { class: 'sub', text: 'Everything else was combined automatically. Choose which version to keep for each item below.' }), ...rows), [{ label: 'Decide later', value: null }, { label: 'Apply', cls: 'primary', value: true }]);
+  if (!r) return;
+  let groups = C.merged.groups.map((g) => g);
+  const local = S.svc.groups;
+  for (const c of C.conflicts) {
+    if (choice[c.id] !== 'mine') continue;
+    const i = groups.findIndex((g) => g.id === c.id);
+    if (!c.mine) { if (i >= 0) groups.splice(i, 1); }
+    else if (i >= 0) groups[i] = c.mine;
+    else { const li = local.findIndex((g) => g.id === c.id); let at = 0; for (let j = li - 1; j >= 0; j--) { const k = groups.findIndex((g) => g.id === local[j].id); if (k >= 0) { at = k + 1; break; } } groups.splice(at, 0, c.mine); }
+  }
+  Object.assign(S.svc, { groups, title: C.merged.title, date: C.merged.date, theme: C.merged.theme, version: C.current.version });
+  S.conflict = null; S.saveState = 'unsaved';
+  if (!groupById(S.itemId)) S.itemId = groups[0] ? groups[0].id : null;
+  touch(); renderMain(); toast('Changes combined');
+}
+
+// ---- pre-service checklist ----
+const MANUAL = ['Projector / screens are on and showing the output', 'Sound check done (music and video levels)', 'Stream software (OBS / vMix) has the overlay link loaded', 'A second computer has the backup output link open'];
+async function runChecks() {
+  const out = []; const add = (status, title, detail, fix) => out.push({ status, title, detail, fix });
+  const svc = S.svc;
+  if (!svc) return [{ status: 'warn', title: 'No service open', detail: 'Open a service from the Services tab first.' }];
+  // saving & connection
+  if (S.conflict) add('fail', 'Unresolved conflict', 'Your changes clash with a teammate’s. Review them before the service.', { label: 'Review', run: () => { S.view = 'home'; renderMain(); reviewConflict(); } });
+  else if (S.saveState === 'saved') add('ok', 'All changes saved', 'This service is saved on the server and on this device.');
+  else add('warn', 'Changes not yet synced', S.online ? 'Saving now…' : 'Saved on this device. They will sync automatically when you are back online.');
+  add(S.online ? (S.wsOpen ? 'ok' : 'warn') : 'warn', S.online ? 'Connected to the server' : 'Working offline', S.online ? (S.wsOpen ? 'Live sync is on, so other screens and operators follow you.' : 'Live sync is reconnecting. Outputs on this computer still follow you.') : 'Everything still works on this computer, including the output windows opened here.');
+  // outputs
+  try {
+    const st = await api('/outputs/status'); const outs = await api('/outputs');
+    for (const o of outs) { const n = (st.outputs.find((x) => x.id === o.id) || {}).connected || 0; const backup = o.config.mirrorOf;
+      if (n) add('ok', `${o.name} is connected`, `${n} screen${n > 1 ? 's' : ''} showing this output.`);
+      else add(backup ? 'warn' : 'warn', `${o.name} isn’t open anywhere`, backup ? 'This is a backup output — have it open on the second computer.' : 'Open its link on the screen that should show it. Outputs opened on this computer count only when this page is online.', { label: 'Open here', run: () => window.open(`${location.origin}/output/${o.token}`, 'wp-output-' + o.id, 'popup,width=1280,height=720') }); }
+    if (!outs.some((o) => o.config.mirrorOf)) add('info', 'No backup output set up', 'Add an output that is “a backup of” the main screen, and keep it open on another computer in case the first fails.', { label: 'Outputs…', run: showOutputs });
+  } catch { add('warn', 'Couldn’t check outputs', 'You appear to be offline.'); }
+  // offline readiness
+  const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
+  let shell = false; try { shell = !!(await caches.match('/app.js')) && !!(await caches.match('/output.js')); } catch { /* */ }
+  add(sw && shell ? 'ok' : 'fail', sw && shell ? 'App is saved for offline use' : 'App is not saved for offline use yet', sw && shell ? 'This browser can reopen the app and output pages without internet.' : 'Reload the page once while online so the browser can store the app.');
+  let persisted = true; try { persisted = !navigator.storage || !navigator.storage.persisted || await navigator.storage.persisted(); } catch { /* */ }
+  if (!persisted) add('warn', 'Browser may clear stored data', 'Ask the browser to keep the offline copy permanently.', { label: 'Keep data', run: async () => { try { const ok = await navigator.storage.persist(); toast(ok ? 'Browser will keep the data' : 'The browser declined — keep this site bookmarked/installed'); } catch { /* */ } } });
+  // media
+  const used = new Map(); const note = (f, where) => { if (!used.has(f)) used.set(f, where); };
+  for (const g of svc.groups) { if (g.music) note(g.music.file, itemName(g) + ' (music)'); for (const s of g.slides) if (s.media) note(s.media.file, itemName(g)); const th = resolveTheme(g); if (th && th.type === 'image' && th.image) note(th.image, itemName(g) + ' (background)'); if (th && th.type === 'video' && th.video) note(th.video, itemName(g) + ' (background)'); }
+  if (used.size) {
+    const missingLib = [], notCached = [];
+    const c = 'caches' in window ? await caches.open('wp-media') : null;
+    for (const [f, where] of used) {
+      if (S.online) { try { const r = await fetch(mediaUrl(f), { method: 'HEAD' }); if (!r.ok) { missingLib.push(where); continue; } } catch { /* */ } }
+      if (!c || !(await c.match(mediaUrl(f)))) notCached.push(where);
+    }
+    if (missingLib.length) add('fail', `${missingLib.length} media file${missingLib.length > 1 ? 's' : ''} missing`, 'Deleted from the library but still used in: ' + [...new Set(missingLib)].join(', '));
+    if (notCached.length) add('warn', `${notCached.length} media file${notCached.length > 1 ? 's' : ''} not saved on this device`, 'They would not play if the internet drops.', { label: 'Save now', run: async () => { await prepareService(); } });
+    else if (!missingLib.length) add('ok', `${used.size} media file${used.size > 1 ? 's' : ''} saved for offline`, 'Pictures, videos and music will play without internet.');
+  }
+  // fonts
+  const fam = new Set(); for (const g of svc.groups) { const th = resolveTheme(g); if (th && th.font && th.font.startsWith('gf:')) fam.add(th.font.slice(3)); }
+  const lost = [...fam].filter((f) => !S.fonts.some((x) => x.family === f));
+  if (lost.length) add('fail', 'Font not installed', lost.join(', ') + ' — re-import it in Themes, or pick another font.');
+  else if (fam.size) add('ok', 'Fonts available', [...fam].join(', '));
+  // content
+  const empty = svc.groups.filter((g) => !g.slides.length || g.slides.every((s) => !(s.text || '').trim() && !s.media && g.type !== 'countdown'));
+  if (empty.length) add('warn', 'Empty items', empty.map(itemName).join(', '), { label: 'Open', run: () => { S.itemId = empty[0].id; S.view = 'item'; renderMain(); } });
+  const welcome = svc.groups.some((g) => g.type === 'welcome');
+  const cds = svc.groups.filter((g) => g.countdown);
+  for (const g of cds) {
+    if (g.countdown.mode === 'time' && countdownTarget(g.countdown) == null) add('warn', `Countdown in “${itemName(g)}” has no future date`, 'The date has passed. Choose a new date or make it weekly.', { label: 'Edit', run: () => { S.itemId = g.id; S.view = 'item'; renderMain(); countdownDialog(g); } });
+    if (g.countdown.zero !== 'stay' && !welcome) add('warn', `Countdown in “${itemName(g)}” has no Welcome screen to go to`, 'At zero it will show the logo. Add a Welcome item.');
+  }
+  if (cds.length && !out.some((x) => x.status === 'warn' && x.title.startsWith('Countdown'))) add('ok', 'Countdown looks good', cds.map((g) => itemName(g) + ': next ' + (countdownTarget(g.countdown) ? new Date(countdownTarget(g.countdown)).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'duration')).join(' · '));
+  return out;
+}
+async function showChecklist() {
+  const body = h('div', { class: 'check' }); const key = 'checks_' + (S.svc ? S.svc.id : 0);
+  const draw = (results) => {
+    const bad = results.filter((r) => r.status === 'fail').length, warn = results.filter((r) => r.status === 'warn').length;
+    const manual = cache.get(key) || {};
+    body.replaceChildren(
+      h('div', { class: 'csum ' + (bad ? 'bad' : warn ? 'warn' : 'ok'), text: bad ? `${bad} problem${bad > 1 ? 's' : ''} to fix` : warn ? `${warn} thing${warn > 1 ? 's' : ''} to look at` : 'Everything checks out' }),
+      ...results.map((r) => h('div', { class: 'crow2 ' + r.status }, h('span', { class: 'cdot' }), h('div', { class: 'ctext' }, h('b', { text: r.title }), h('div', { class: 'sub', text: r.detail })), r.fix && h('button', { class: 'btn small', text: r.fix.label, onclick: async () => { await r.fix.run(); if (r.fix.label !== 'Open here' && r.fix.label !== 'Outputs…') start(); } }))),
+      h('div', { class: 'ctitle2', text: 'Before you start' }),
+      ...MANUAL.map((t, i) => h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !!manual[i], onchange: (e) => { const m = cache.get(key) || {}; m[i] = e.target.checked; cache.set(key, m); } }), ' ' + t)),
+      h('div', { class: 'ctitle2', text: 'Backups' }),
+      h('div', { class: 'row', style: 'flex-wrap:wrap;gap:8px' },
+        h('button', { class: 'btn small', text: 'Download this service', onclick: () => S.svc && dlFile(`service-${slug(S.svc.title)}.json`, { app: 'worship-presenter', kind: 'service', title: S.svc.title, date: S.svc.date, theme: S.svc.theme || '', groups: S.svc.groups }) }),
+        h('button', { class: 'btn small', text: 'Import a service file…', onclick: importServiceFile }),
+        S.user.isAdmin && h('button', { class: 'btn small', text: 'Download everything', onclick: async () => { try { const d = await api('/backup'); dlFile('presenter-backup-' + new Date().toISOString().slice(0, 10) + '.json', d); } catch (e) { toast(e.message); } } })),
+      h('div', { class: 'sub', text: 'Backups contain your songs, services and themes. Pictures, video and music files are stored separately in the media library.' }));
+  };
+  const start = async () => { body.replaceChildren(h('div', { class: 'empty', text: 'Checking…' })); draw(await runChecks()); };
+  start();
+  await modal('Pre-service checklist', body, [{ label: 'Re-check', action: async () => { await start(); return false; } }, { label: 'Done', cls: 'primary', value: null }]);
+}
+async function importServiceFile() {
+  const inp = h('input', { type: 'file', accept: '.json,application/json' }); inp.onchange = async () => {
+    try {
+      const d = JSON.parse(await inp.files[0].text()); if (!d || !Array.isArray(d.groups)) throw new Error('bad');
+      const r = await api('/services', { method: 'POST', body: { title: (d.title || 'Imported service') + ' (imported)', date: d.date || '', theme: d.theme || '', groups: d.groups } });
+      S.services = await api('/services'); cache.set('services', S.services); toast('Imported “' + r.title + '”'); await openService(r.id); S.view = 'home'; renderMain();
+    } catch { toast('That file isn’t a service backup.'); }
+  }; inp.click();
+}
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 boot();

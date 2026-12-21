@@ -48,7 +48,7 @@ test('songs and services CRUD with version conflict detection', async () => {
   const groups = [{ id: 'g1', type: 'song', title: 'Amazing Grace', songId: song.id, slides: [{ id: 's1', text: 'Amazing grace', kind: 'verse', label: 'Verse 1' }] }];
   const put1 = await call('PUT', `/api/services/${svc.id}`, { title: 'Sunday', date: '2026-12-27', groups, baseVersion: svc.version });
   assert.equal(put1.status, 200); assert.equal(put1.data.version, 2);
-  const stale = await call('PUT', `/api/services/${svc.id}`, { title: 'X', groups: [], baseVersion: 1 });
+  const stale = await call('PUT', `/api/services/${svc.id}`, { title: 'X', groups: [{ id: 'g1', type: 'sermon', title: 'Different', slides: [] }], baseVersion: 1 });
   assert.equal(stale.status, 409); assert.equal(stale.data.current.groups[0].title, 'Amazing Grace');
   const vers = (await call('GET', `/api/services/${svc.id}/versions`)).data;
   assert.equal(vers.length, 2);

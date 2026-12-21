@@ -19,6 +19,7 @@ function cleanConfig(c, prev = {}) {
     band: num(c.band, 15, 100, 34),   // height of the text area, % of the screen
     inset: num(c.inset, 0, 30, 6),    // gap from the top/bottom edge, %
     width: num(c.width, 40, 100, 88), // width of the text area, %
+    mirrorOf: Number.isInteger(Number(c.mirrorOf)) && Number(c.mirrorOf) > 0 ? Number(c.mirrorOf) : 0, // follows another output's layout (a backup screen)
     audio: c.audio === undefined ? kind === 'main' : !!c.audio, // stream/stage stay silent unless asked
   };
 }

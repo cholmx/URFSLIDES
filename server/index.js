@@ -208,12 +208,34 @@ function createApp(db, opts = {}) {
   const outRow = (r) => ({ id: r.id, name: r.name, token: r.token, config: outputs.cleanConfig(JSON.parse(r.config || '{}'), { ratio: r.ratio, transparent: r.background === 'transparent' }) });
   const saveOut = (id, name, cfg) => db.prepare('UPDATE outputs SET name = ?, config = ?, ratio = ?, background = ? WHERE id = ?').run(name, JSON.stringify(cfg), cfg.ratio, cfg.transparent ? 'transparent' : 'opaque', id);
   app.get('/api/outputs', requireUser, (req, res) => res.json(db.prepare('SELECT * FROM outputs ORDER BY id').all().map(outRow)));
+  app.get('/api/outputs/status', requireUser, (req, res) => { // which outputs have a page open right now
+    const live = (bus.liveStats && bus.liveStats()) || { outputs: {}, operators: 0 };
+    res.json({ operators: live.operators, outputs: db.prepare('SELECT id, token FROM outputs').all().map((o) => ({ id: o.id, connected: live.outputs[o.token] || 0 })) });
+  });
+  app.get('/api/backup', requireUser, requireAdmin, (req, res) => {
+    const rows = (sql) => db.prepare(sql).all();
+    const out = {
+      app: 'worship-presenter', exportedAt: new Date().toISOString(), church: rows('SELECT name, default_theme FROM church')[0],
+      songs: rows('SELECT * FROM songs'), themes: rows('SELECT * FROM themes'),
+      services: rows('SELECT * FROM services').map((r) => ({ ...r, groups: JSON.parse(r.groups) })),
+      outputs: rows('SELECT id, name, ratio, background, config FROM outputs'), fonts: rows('SELECT family FROM fonts'),
+      media: rows('SELECT name, type, file, size FROM media'),
+    };
+    res.setHeader('Content-Disposition', 'attachment; filename="presenter-backup-' + new Date().toISOString().slice(0, 10) + '.json"');
+    log(req.user.id, 'backup.download', '');
+    res.json(out);
+  });
   app.get('/api/output-presets', requireUser, (req, res) => res.json(outputs.PRESETS));
   // Public: the secret link (token) is the credential, same as the output page itself.
   app.get('/api/output-config/:token', (req, res) => {
     const r = db.prepare('SELECT * FROM outputs WHERE token = ?').get(String(req.params.token));
     if (!r) return res.status(404).json({ error: 'Unknown output' });
-    const o = outRow(r); res.json({ name: o.name, config: o.config });
+    const o = outRow(r); let config = o.config;
+    if (config.mirrorOf) { // a backup output copies another output's layout
+      const src = db.prepare('SELECT * FROM outputs WHERE id = ?').get(config.mirrorOf);
+      if (src) { const sc = outRow(src).config; config = { ...sc, mirrorOf: config.mirrorOf, audio: config.audio }; }
+    }
+    res.json({ name: o.name, config });
   });
   app.post('/api/outputs', requireUser, (req, res) => {
     if (db.prepare('SELECT COUNT(*) AS n FROM outputs').get().n >= 12) return res.status(400).json({ error: 'Output limit reached.' });
@@ -233,6 +255,7 @@ function createApp(db, opts = {}) {
     const cfg = outputs.cleanConfig(req.body.config, prev.config);
     saveOut(r.id, name, cfg);
     bus.emit('config', r.token);
+    for (const m of db.prepare('SELECT token, config FROM outputs').all()) { try { if (JSON.parse(m.config).mirrorOf === r.id) bus.emit('config', m.token); } catch { /* ignore */ } }
     res.json(outRow(db.prepare('SELECT * FROM outputs WHERE id = ?').get(r.id)));
   });
   app.post('/api/outputs/:id/regenerate', requireUser, (req, res) => { // new secret link, old one stops working
@@ -452,6 +475,9 @@ function createApp(db, opts = {}) {
     if (req.body.copyFrom) {
       const src = db.prepare('SELECT groups FROM services WHERE id = ?').get(Number(req.body.copyFrom));
       if (src) groups = JSON.parse(src.groups);
+    } else if (req.body.groups !== undefined) {
+      groups = cleanGroups(req.body.groups);
+      if (!groups) return res.status(400).json({ error: 'That file is not a valid service.' });
     }
     const r = db.prepare('INSERT INTO services (title, date, groups, theme, updated_by) VALUES (?, ?, ?, ?, ?)')
       .run(title, str(req.body.date, 10), JSON.stringify(groups), str(req.body.theme, 40), req.user.id);
@@ -471,19 +497,31 @@ function createApp(db, opts = {}) {
     if (!cur) return res.status(404).json({ error: 'No such service' });
     const groups = cleanGroups(req.body.groups);
     if (!groups) return res.status(400).json({ error: 'Invalid groups' });
+    let merged = null;
     if (Number(req.body.baseVersion) !== cur.version) {
-      return res.status(409).json({ error: 'This service was changed by someone else', current: svcRow(cur) });
+      // Someone saved in between (or this device was offline). Try to combine both sets of changes.
+      const baseRow = db.prepare('SELECT * FROM service_versions WHERE service_id = ? AND version = ?').get(id, Number(req.body.baseVersion) || 0);
+      if (!baseRow) return res.status(409).json({ error: 'This service was changed by someone else', current: svcRow(cur) });
+      const theirsGroups = JSON.parse(cur.groups);
+      const r = require('./merge').mergeService(
+        { title: baseRow.title, date: cur.date, theme: cur.theme, groups: JSON.parse(baseRow.groups) },
+        { title: str(req.body.title) || cur.title, date: str(req.body.date, 10), theme: str(req.body.theme, 40), groups },
+        { title: cur.title, date: cur.date, theme: cur.theme, groups: theirsGroups });
+      const who = cur.updated_by ? (db.prepare('SELECT name FROM users WHERE id = ?').get(cur.updated_by) || {}).name || '' : '';
+      if (r.conflicts.length) return res.status(409).json({ error: 'Some items were changed by both of you', current: svcRow(cur), merged: r.state, conflicts: r.conflicts, by: who });
+      merged = { ...r.state, by: who };
     }
-    const title = str(req.body.title) || cur.title;
+    const title = merged ? merged.title : str(req.body.title) || cur.title;
     const next = cur.version + 1;
+    const saveGroups = merged ? merged.groups : groups, saveDate = merged ? merged.date : str(req.body.date, 10), saveTheme = merged ? merged.theme : str(req.body.theme, 40);
     db.prepare("UPDATE services SET title=?, date=?, groups=?, theme=?, version=?, updated_at=datetime('now'), updated_by=? WHERE id=?")
-      .run(title, str(req.body.date, 10), JSON.stringify(groups), str(req.body.theme, 40), next, req.user.id, id);
+      .run(title, saveDate, JSON.stringify(saveGroups), saveTheme, next, req.user.id, id);
     db.prepare('INSERT INTO service_versions (service_id, version, title, groups, saved_by) VALUES (?, ?, ?, ?, ?)')
-      .run(id, next, title, JSON.stringify(groups), req.user.id);
+      .run(id, next, title, JSON.stringify(saveGroups), req.user.id);
     // keep history bounded: newest 100 per service
     db.prepare('DELETE FROM service_versions WHERE service_id = ? AND id NOT IN (SELECT id FROM service_versions WHERE service_id = ? ORDER BY id DESC LIMIT 100)').run(id, id);
     log(req.user.id, 'service.update', title);
-    res.json(svcRow(db.prepare('SELECT * FROM services WHERE id = ?').get(id)));
+    res.json({ ...svcRow(db.prepare('SELECT * FROM services WHERE id = ?').get(id)), ...(merged ? { merged: true, mergedWith: merged.by } : {}) });
   });
   app.delete('/api/services/:id', (req, res) => {
     db.prepare('DELETE FROM services WHERE id = ?').run(Number(req.params.id));
@@ -547,6 +585,7 @@ function attachLive(server, db, bus) {
   });
 
   if (bus) {
+    bus.liveStats = () => { const outputs = {}; let operators = 0; for (const c of clients) { if (c.readyState !== 1) continue; if (c.role === 'output') outputs[c.token] = (outputs[c.token] || 0) + 1; else operators++; } return { outputs, operators }; };
     bus.on('config', (tok) => { for (const c of clients) if (c.token === tok && c.readyState === 1) c.send(JSON.stringify({ type: 'config' })); });
     bus.on('revoke', (tok) => { for (const c of clients) if (c.token === tok) c.close(4001, 'revoked'); });
   }

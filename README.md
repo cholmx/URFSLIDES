@@ -59,6 +59,14 @@ slides and announcements, with a live operator view and a separate projector out
 - **Undo / redo of edits** (`Ctrl+Z` / `Ctrl+Shift+Z`), separate from "Back" (`U`) which returns to the previously live slide.
 - Text now shrinks to fit a long single word instead of breaking it mid-word.
 
+## Added in phase 6
+
+- **Automatic merging**: if two people (or one person who was offline) edit the same service, the server combines the changes item by item. Only when both changed the *same* item differently are you asked to choose, per item, which version to keep. Version history (last 100) is the safety net.
+- **Pre-service checklist** (Checklist button): saved and synced, server connection, which outputs have a page open, app and media saved for offline, missing media or fonts, empty items, countdown sanity (past dates, no Welcome item), whether the browser may clear stored data, plus a manual "before you start" list.
+- **Backup outputs**: any output can be "a backup of" another and follows its layout exactly; the Outputs window shows which ones are connected right now. Keep a backup's link open on a second computer.
+- **Backups you can keep**: download one service as a file, import it again, or (admin) download everything as JSON. Media files stay in the media library folder on the server.
+- Existing safety: edits are saved on the device first and sync when the connection returns; outputs keep running from their last slide, and same-computer outputs need no internet.
+
 ## Run it
 Requires Node 22.5+ (uses the built-in SQLite).
 
@@ -76,6 +84,5 @@ Run it behind HTTPS in production so login cookies are marked secure.
 - `public/` operator app (`app.js`), projector output (`output.js`), shared helpers (`lib.mjs`), service worker
 - `test/` API, auth, sync and lyrics-parser tests
 
-## Not built yet (later phases)
-Scripture (WEB) and import, media and music, multiple outputs and the transparent stream overlay,
-16:10 / 16:9 / 4:3 layouts, countdown overlay, looping playback, stage monitor.
+## Not built yet
+Phone remote, NDI output, side-by-side translations, chords / lead sheets, CCLI reporting.

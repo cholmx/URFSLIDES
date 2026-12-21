@@ -277,3 +277,20 @@ dialog.searchdlg{width:min(620px,92vw);margin:12vh auto auto;padding:12px;border
 .sr .sl{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shint{margin-top:6px;text-align:right}
 .keys .krow{grid-template-columns:minmax(150px,1fr) minmax(90px,auto) auto auto}
+
+/* ---- phase 6 ---- */
+.check{display:flex;flex-direction:column;gap:8px;width:min(620px,90vw);max-height:68vh;overflow:auto}
+.csum{font-weight:700;font-size:15px;padding:10px 12px;border-radius:10px}
+.csum.ok{background:rgba(48,209,88,.16);color:#30d158}.csum.warn{background:rgba(255,159,10,.16);color:#ff9f0a}.csum.bad{background:rgba(255,69,58,.16);color:#ff453a}
+.crow2{display:flex;gap:10px;align-items:flex-start;padding:6px 4px}
+.crow2 .ctext{flex:1;min-width:0}
+.cdot{width:10px;height:10px;border-radius:50%;margin-top:5px;flex:none;background:var(--mute)}
+.crow2.ok .cdot{background:#30d158}.crow2.warn .cdot{background:#ff9f0a}.crow2.fail .cdot{background:#ff453a}.crow2.info .cdot{background:#0a84ff}
+.ctitle2{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);margin-top:10px}
+.copt{display:flex;gap:8px;align-items:flex-start;padding:8px;border-radius:8px;background:var(--fill);cursor:pointer}
+.cgrid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.crow{padding:8px 0;border-bottom:1px solid var(--line)}
+.ctitle{font-weight:700}
+.ldot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);margin-right:6px}
+.ldot.on{background:#30d158}
+.oitem.sel .ldot{box-shadow:0 0 0 1.5px rgba(255,255,255,.7)}

@@ -1,5 +1,5 @@
 // Offline shell: network first, fall back to the last good copy.
-const CACHE = 'wp-shell-v6';
+const CACHE = 'wp-shell-v7';
 const MEDIA = 'wp-media'; // filled by the app's "prepare for service" step; kept across versions
 const SHELL = ['/', '/app.js', '/lib.mjs', '/styles.css', '/output.html', '/output.js', '/manifest.webmanifest', '/fonts.css'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
