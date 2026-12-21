@@ -32,6 +32,14 @@ slides and announcements, with a live operator view and a separate projector out
   into slides by blank line, by line, or every 2–4 lines.
 - **Text-size warning** on slides with so much text that it will be small on screen.
 
+## Added in phase 3
+
+- **Scripture**: bundled World English Bible (public domain). Type a reference ("John 3:16-18"), choose verse numbers and slide size, and it splits into slides with the reference shown below the text. Keyword search; import other translations (text, CSV, JSON, Zefania, OSIS) with a required license note.
+- **Media library**: upload images, videos and music (drag and drop, progress, rename, delete). Files are content-addressed, type-checked by their bytes, and streamed to disk.
+- **Media slides** (images/video, fit or fill, loop, mute) and **picture backgrounds** in themes.
+- **Background music** per item: fades in on go-live, keeps playing under the slides, fades out when you move on; manual play/stop, music and video volume, video pause/restart, music ducks under video with sound.
+- **Offline media**: every file a service uses is saved on this device when you open it ("Media saved for offline").
+
 ## Run it
 Requires Node 22.5+ (uses the built-in SQLite).
 

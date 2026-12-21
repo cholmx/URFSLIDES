@@ -113,8 +113,8 @@ export function flattenService(groups) {
 }
 
 /** Shrink font until the text fits its box (binary search). */
-export function fitText(box, textEl, { min = 10, max = 400 } = {}) {
-  const h = box.clientHeight, w = box.clientWidth;
+export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) {
+  const h = box.clientHeight - reserve, w = box.clientWidth;
   if (!h || !w) return 0;
   let lo = min, hi = Math.min(max, h);
   textEl.style.fontSize = hi + 'px';
@@ -140,7 +140,7 @@ export function fontCss(key) {
   if (typeof key === 'string' && key.startsWith('gf:') && /^[A-Za-z0-9 ]{2,60}$/.test(key.slice(3))) return `"${key.slice(3)}",${FONTS.system.css}`;
   return (FONTS[key] || FONTS.system).css;
 }
-export const THEME_BASE = { type: 'gradient', c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, margin: 6 };
+export const THEME_BASE = { type: 'gradient', image: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, margin: 6 };
 const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
 export const PRESET_THEMES = [
   mk('midnight', 'Midnight', {}),
@@ -164,7 +164,9 @@ export function themeCss(t) {
   t = { ...THEME_BASE, ...(t || {}) };
   const font = fontCss(t.font);
   return {
-    background: t.type === 'solid' ? t.c1 : `linear-gradient(${t.angle}deg,${t.c1} 0%,${t.c2} 100%)`,
+    background: t.type === 'solid' ? t.c1
+      : t.type === 'image' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image || '') ? `linear-gradient(rgba(0,0,0,${(t.dim ?? 35) / 100}),rgba(0,0,0,${(t.dim ?? 35) / 100})),url(/media/${t.image}) center/cover no-repeat ${t.c1}`
+      : `linear-gradient(${t.angle}deg,${t.c1} 0%,${t.c2} 100%)`,
     color: t.color, fontFamily: font, fontWeight: String(t.weight),
     textTransform: t.uppercase ? 'uppercase' : 'none', textAlign: t.align,
     textShadow: t.shadow ? '0 2px 10px rgba(0,0,0,.55)' : 'none',
@@ -173,13 +175,82 @@ export function themeCss(t) {
   };
 }
 
-/** Apply a theme to a layer (background/colour), its text box and its text element. */
+/** Apply a theme to a layer (background/colour), its text box, its text and its reference line (.ref, shown below the text). */
 export function applyTheme(layer, box, txt, t, { background = true } = {}) {
   const c = themeCss(t);
   if (background) layer.style.background = c.background;
   layer.style.color = c.color;
-  box.style.width = c.boxWidth; box.style.height = c.boxHeight; box.style.alignItems = c.alignItems;
+  Object.assign(box.style, { width: c.boxWidth, height: c.boxHeight, display: 'flex', flexDirection: 'column', justifyContent: c.alignItems, alignItems: 'stretch' });
   Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });
+  const ref = box.querySelector('.ref');
+  if (ref) Object.assign(ref.style, { fontFamily: c.fontFamily, fontWeight: '500', textAlign: c.textAlign, textShadow: c.textShadow, opacity: '.82', width: '100%', marginTop: '.5em', textTransform: 'none' });
+}
+
+/** Put a slide's text (and its reference line) in a box and fit it. Returns the font size used. */
+export function fitSlide(box, txt, slide, opts = {}) {
+  const ref = box.querySelector('.ref');
+  txt.textContent = (slide && slide.text) || '';
+  if (ref) {
+    ref.textContent = (slide && slide.ref) || ''; ref.style.display = ref.textContent ? '' : 'none';
+    if (ref.textContent) ref.style.fontSize = Math.max(9, Math.round(box.clientHeight * 0.075)) + 'px';
+  }
+  const reserve = ref && ref.textContent ? Math.ceil(ref.offsetHeight + parseFloat(getComputedStyle(ref).marginTop || 0)) : 0;
+  return fitText(box, txt, { ...opts, reserve });
+}
+
+// ---------- scripture ----------
+const SUP = '\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079';
+export const superscript = (n) => String(n).replace(/\d/g, (d) => SUP[d]);
+
+/** "John 3:16–18", "Genesis 1:31–2:3", "Psalm 23:1–6, 8" from [{c,v}] verses. `ends` maps chapter -> its last verse, so runs can continue across a chapter break. */
+export function formatRef(bookName, verses, ends = {}) {
+  const runs = [];
+  for (const x of verses) {
+    const last = runs[runs.length - 1]; const prev = last && last[last.length - 1];
+    if (prev && ((x.c === prev.c && x.v === prev.v + 1) || (x.c === prev.c + 1 && x.v === 1 && ends[prev.c] === prev.v) || (x.c === prev.c && x.v === prev.v))) last.push(x);
+    else runs.push([x]);
+  }
+  let lastC = null;
+  const parts = runs.map((r) => {
+    const a = r[0], b = r[r.length - 1];
+    let t;
+    if (a.c === b.c) t = a.v === b.v ? `${a.v}` : `${a.v}\u2013${b.v}`; else t = `${a.v}\u2013${b.c}:${b.v}`;
+    const out = a.c === lastC ? t : `${a.c}:${t}`;
+    lastC = b.c; return out;
+  });
+  return `${bookName} ${parts.join(', ')}`;
+}
+
+/**
+ * Split a passage into slides that fit: whole verses where possible, long verses split at
+ * sentence/phrase breaks. maxChars is roughly how much text one slide should carry.
+ */
+export function splitPassage(verses, { maxChars = 220, numbers = true } = {}) {
+  const units = [];
+  for (const v of verses) {
+    const pieces = splitLong(v.text, maxChars);
+    pieces.forEach((t, i) => units.push({ c: v.c, v: v.v, text: (i === 0 && numbers ? superscript(v.v) + '\u2009' : '') + t }));
+  }
+  const slides = []; let cur = null;
+  for (const u of units) {
+    if (cur && (cur.text.length + 1 + u.text.length) <= maxChars) { cur.text += ' ' + u.text; if (!cur.verses.some((x) => x.c === u.c && x.v === u.v)) cur.verses.push({ c: u.c, v: u.v }); }
+    else { cur = { text: u.text, verses: [{ c: u.c, v: u.v }] }; slides.push(cur); }
+  }
+  return slides;
+}
+function splitLong(text, max) {
+  if (text.length <= max) return [text];
+  const parts = text.split(/(?<=[.!?;:\u2014])\s+|(?<=,)\s+/); const out = []; let cur = '';
+  for (const p of parts) {
+    if (p.length > max) { // no break points: fall back to words
+      if (cur) { out.push(cur); cur = ''; }
+      let line = ''; for (const w of p.split(/\s+/)) { if (line && (line + ' ' + w).length > max) { out.push(line); line = w; } else line = line ? line + ' ' + w : w; }
+      cur = line; continue;
+    }
+    if (cur && (cur + ' ' + p).length > max) { out.push(cur); cur = p; } else cur = cur ? cur + ' ' + p : p;
+  }
+  if (cur) out.push(cur);
+  return out;
 }
 
 export const KIND_BADGE = { verse: null, prechorus: 'P', chorus: 'C', bridge: 'B', intro: 'I', ending: 'E', tag: 'T' };

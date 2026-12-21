@@ -243,7 +243,9 @@ function createApp(db, opts = {}) {
     if (!ref) return res.status(400).json({ error: 'I couldn’t read that reference. Try something like “John 3:16-18” or “Psalm 23”.' });
     const verses = bible.getPassage(db, t.id, ref);
     if (!verses.length) return res.status(404).json({ error: `Nothing found for that reference in ${t.abbr}.` });
-    res.json({ translation: t.abbr, book: { n: ref.book, name: bible.bookName(ref.book) }, verses });
+    const ends = {};
+    for (const c of new Set(verses.map((x) => x.c))) ends[c] = db.prepare('SELECT MAX(verse) AS m FROM bible_verses WHERE tid = ? AND book = ? AND chapter = ?').get(t.id, ref.book, c).m;
+    res.json({ translation: t.abbr, book: { n: ref.book, name: bible.bookName(ref.book) }, verses, ends });
   });
   app.get('/api/bible/search', (req, res) => {
     const t = findTrans(req.query.t); if (!t) return res.status(404).json({ error: 'Unknown translation' });

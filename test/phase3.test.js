@@ -50,6 +50,10 @@ test('passage and search API read the bundled WEB', async () => {
   const r = (await call('GET', '/api/bible/passage?t=WEB&ref=' + encodeURIComponent('John 3:16-17'))).data;
   assert.equal(r.book.name, 'John'); assert.equal(r.verses.length, 2); assert.match(r.verses[0].text, /^For God so loved the world/);
   assert.equal((await call('GET', '/api/bible/passage?t=WEB&ref=Ps%2023')).data.verses.length, 6);
+  const g = (await call('GET', '/api/bible/passage?t=WEB&ref=' + encodeURIComponent('Gen 1:30-2:2'))).data; assert.deepEqual(g.ends, { 1: 31, 2: 25 });
+  const lib = await import('../public/lib.mjs');
+  assert.equal(lib.formatRef('Genesis', g.verses, g.ends), 'Genesis 1:30\u20132:2'); // continues across the chapter break
+  assert.equal(lib.formatRef('Romans', [{ c: 8, v: 1 }, { c: 8, v: 5 }, { c: 8, v: 6 }, { c: 9, v: 1 }], { 8: 39, 9: 33 }), 'Romans 8:1, 5\u20136, 9:1'); // gap is not hidden
   assert.equal((await call('GET', '/api/bible/passage?t=WEB&ref=Nonsense')).status, 400);
   assert.equal((await call('GET', '/api/bible/passage?t=WEB&ref=John%2099:1')).status, 404);
   assert.equal((await call('GET', '/api/bible/passage?t=NOPE&ref=John%203:16')).status, 404);

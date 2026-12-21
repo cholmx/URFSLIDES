@@ -1,11 +1,11 @@
-import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const root = document.getElementById('app');
 const clientId = uid();
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
 
 const S = {
-  user: null, church: { name: 'My Church', defaultTheme: 'preset:midnight' }, outputs: [], songs: [], services: [], themes: [], fonts: [],
+  user: null, church: { name: 'My Church', defaultTheme: 'preset:midnight' }, outputs: [], songs: [], services: [], themes: [], fonts: [], media: [], translations: [], mix: { music: 1, video: 1 }, music: null, lastFadeOut: 3, videoPaused: false, prep: null, bibleAbbr: localStorage.getItem('wp_pref_bible') || 'WEB',
   svc: null, view: 'home', itemId: null, songQuery: '',
   live: { groupId: null, slideId: null, mode: 'slide' }, frozen: false, history: [], n: 0,
   wsOpen: false, online: true, saveState: 'saved', conflict: null, thumb: 220, lastSeen: 0,
@@ -21,9 +21,11 @@ const P = {
   music: '<path d="M9 18V6l10-2v12"/><circle cx="7" cy="18" r="2.5"/><circle cx="17" cy="16" r="2.5"/>', users: '<circle cx="9" cy="8" r="3.5"/><path d="M3 20a6 6 0 0 1 12 0M16 4.5a3.5 3.5 0 0 1 0 7M18 14a6 6 0 0 1 3 6"/>',
   list: '<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>',
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
+  book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 8h6"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2" class="s"/>', pause: '<path d="M8 5v14M16 5v14"/>', restart: '<path d="M4 12a8 8 0 1 1 2.5 5.8"/><path d="M4 18v-5h5"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', speaker: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/>',
   warn: '<path d="M12 4l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
 };
-const GLYPH = { '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
+const GLYPH = { '▮': 'pause',  '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
 function icon(name) {
   const w = document.createElement('span'); w.style.display = 'contents';
   w.innerHTML = `<svg class="i${/class="s"/.test(P[name]) ? ' solid' : ''}" viewBox="0 0 24 24" aria-hidden="true">${P[name].replace(/ class="s"/g, '')}</svg>`;
@@ -125,13 +127,14 @@ async function boot() {
 }
 
 async function loadData() {
-  const [songs, services, outputs, themes, fonts] = await Promise.all([cachedGet('/songs', 'songs'), cachedGet('/services', 'services'), cachedGet('/outputs', 'outputs'), cachedGet('/themes', 'themes'), cachedGet('/fonts', 'fonts')]);
-  S.songs = songs; S.services = services; S.outputs = outputs; S.themes = themes; S.fonts = fonts;
+  const [songs, services, outputs, themes, fonts, media, translations] = await Promise.all([cachedGet('/songs', 'songs'), cachedGet('/services', 'services'), cachedGet('/outputs', 'outputs'), cachedGet('/themes', 'themes'), cachedGet('/fonts', 'fonts'), cachedGet('/media', 'media'), cachedGet('/bible/translations', 'translations')]);
+  S.songs = songs; S.services = services; S.outputs = outputs; S.themes = themes; S.fonts = fonts; S.media = media; S.translations = translations;
   warmFonts();
   // pre-cache every service for offline use
   if (S.online) for (const s of services.slice(0, 12)) api('/services/' + s.id).then((d) => cache.set('svc_' + s.id, d)).catch(() => {});
   const last = cache.get('open_service');
   if (last && services.some((s) => s.id === last)) { await openService(last, { quiet: true }); if (S.svc && S.itemId) S.view = 'item'; }
+  prepareService();
 }
 
 // ---------- auth screens ----------
@@ -168,7 +171,7 @@ function renderMain() {
   const shell = h('div', { class: 'shell' },
     (() => { $side = h('div', { class: 'side' }); return $side; })(),
     h('div', { class: 'topbar' },
-      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('themes', 'Themes')),
+      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('scripture', 'Scripture'), tab('media', 'Media'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
       h('button', { class: 'btn small', onclick: showOutputs }, icon('display'), 'Output'),
@@ -194,7 +197,7 @@ const saveLabel = () => ({ saved: 'All changes saved', unsaved: 'Saving…', off
 function renderFoot() {
   $status = h('span', { text: saveLabel() });
   const range = h('input', { type: 'range', min: 140, max: 360, value: S.thumb, oninput: (e) => { S.thumb = +e.target.value; document.documentElement.style.setProperty('--thumb', S.thumb + 'px'); fitAll(); } });
-  $foot.replaceChildren(h('span', { text: 'Slide size' }), range, h('div', { class: 'spacer' }), $status,
+  $foot.replaceChildren(h('span', { text: 'Slide size' }), range, h('div', { class: 'spacer' }), h('span', { id: 'prep', class: 'sub' }), $status,
     h('span', { class: 'pill', id: 'footpill' }, h('span', { class: 'dot ' + (S.online ? 'ok' : 'bad') }), h('span', { text: S.online ? 'Online' : 'Offline' })));
 }
 
@@ -229,15 +232,22 @@ function renderSide() {
   }
   $liveWrap = h('div', { class: 'liveboxwrap' },
     h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
-    h('div', { class: 'screen', id: 'livescreen' }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }))),
+    h('div', { class: 'screen', id: 'livescreen' }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
     h('div', { class: 'livebtns' },
       h('button', { class: 'btn', text: '◀', title: 'Previous (←)', onclick: () => step(-1) }),
       h('button', { class: 'btn', id: 'bBlank', text: 'Blank', title: 'B', onclick: () => toggleMode('blank') }),
       h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L', onclick: () => toggleMode('logo') }),
       h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F', onclick: toggleFreeze }),
       h('button', { class: 'btn', text: '▶', title: 'Next (→ / Space)', onclick: () => step(1) })),
-    h('div', { class: 'nextline', id: 'nextline' }));
-  $side.replaceChildren(head, list, $liveWrap);
+    h('div', { class: 'vctl hidden', id: 'vctl' },
+      h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
+      h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
+    h('div', { class: 'nextline', id: 'nextline' }),
+    h('div', { class: 'audio' },
+      h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
+      h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
+      h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Video vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.video * 100), oninput: (e) => setMix('video', e.target.value) }))));
+  $side.replaceChildren(head, list, $liveWrap); updateAudioUi();
 }
 
 // drag-reorder helper (HTML5 DnD)
@@ -254,6 +264,8 @@ function sortable(el, container, onMove) {
 function renderCenter() {
   if (S.view === 'songs') return renderSongs();
   if (S.view === 'themes') return renderThemes();
+  if (S.view === 'scripture') return renderScripture();
+  if (S.view === 'media') return renderMedia();
   if (S.view === 'item' && curGroup()) return renderItem();
   S.view = 'home'; renderHome();
 }
@@ -291,7 +303,10 @@ function renderItem() {
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
       h('span', { class: 'sub', text: t.label }),
       g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Update from song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) }),
+      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => scriptureDialog(g) }, icon('book'), 'Scripture'),
+      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => addMediaSlides(g) }, icon('image'), 'Media'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides'),
+      g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'),
       h('button', { class: 'btn small', onclick: () => pickTheme(g) }, icon('palette'), 'Theme'),
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     notes, grid].filter(Boolean));
@@ -304,14 +319,16 @@ function slideCard(g, s, i) {
   const badge = isSong ? (KIND_BADGE[s.kind] || (/\d+/.exec(s.label) || [''])[0]) : String(i + 1);
   const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: () => goLive(g.id, s.id) },
     h('div', { class: 'sh', style: `color:${color}` },
-      h('span', { class: 'lab', text: s.label || (g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
+      h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
       h('button', { class: 'icon', title: 'Edit', text: '✎', onclick: (e) => { e.stopPropagation(); editSlide(g, s); } }),
       h('button', { class: 'icon', title: 'Duplicate', text: '⧉', onclick: (e) => { e.stopPropagation(); g.slides.splice(i + 1, 0, { ...s, id: uid() }); touch(); renderCenter(); renderSide(); } }),
       h('button', { class: 'icon', title: 'Delete', text: '✕', onclick: (e) => { e.stopPropagation(); g.slides.splice(i, 1); touch(); renderCenter(); renderSide(); } })),
     h('div', { class: 'thumb' },
-      h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text })), badge && h('span', { class: 'bdg', style: `color:${isSong ? color : '#fff'}`, text: badge })));
+      s.media ? mediaThumb(s.media) : h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text }), h('div', { class: 'ref', text: s.ref || '' })),
+      badge && h('span', { class: 'bdg', style: `color:${isSong ? color : '#fff'}`, text: badge })));
   if (S.live.slideId === s.id && S.live.mode !== undefined) card.classList.toggle('live', true);
-  const th = card.querySelector('.thumb'); applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g));
+  const th = card.querySelector('.thumb'); th._slide = s;
+  if (s.media) th.style.background = '#000'; else applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g));
   card.dataset.kindcolor = color;
   sortable(card, card.parentNode || document.body, (from, to) => {
     const a = g.slides.findIndex((x) => x.id === from), b = g.slides.findIndex((x) => x.id === to);
@@ -320,8 +337,8 @@ function slideCard(g, s, i) {
   return card;
 }
 const fitAll = () => requestAnimationFrame(() => document.querySelectorAll('.slide .thumb').forEach((t) => {
-  const txt = t.querySelector('.txt'); if (!txt) return;
-  const box = t.querySelector('.box'); const size = fitText(box, txt, { min: 6, max: 60 });
+  const txt = t.querySelector('.txt'); if (!txt) return; // media slides have no text box
+  const box = t.querySelector('.box'); const size = fitSlide(box, txt, t._slide || { text: txt.textContent }, { min: 6, max: 60 });
   const small = size > 0 && box.clientHeight > 0 && size / box.clientHeight < 0.085; // roughly 10+ lines: too small to read from the back
   let w = t.querySelector('.warnb');
   if (small && !w) { w = h('span', { class: 'warnb', title: 'A lot of text — it will be small on screen. Consider splitting this slide.' }, icon('warn')); t.append(w); }
@@ -418,7 +435,7 @@ async function openService(id, { quiet } = {}) {
     S.svc = { ...data, title: pend.title, date: pend.date, groups: pend.groups, theme: pend.theme ?? data.theme, version: pend.baseVersion };
     S.saveState = 'offline'; S.dirty = true; retrySave();
   }
-  cache.set('open_service', id);
+  cache.set('open_service', id); setTimeout(prepareService, 300);
   S.itemId = S.svc.groups[0] ? S.svc.groups[0].id : null;
   if (S.view === 'item' && !S.itemId) S.view = 'home';
 }
@@ -427,6 +444,7 @@ function touch() { // mark edited -> autosave
   S.saveState = 'unsaved'; S.dirty = true; updateStatus();
   cache.set('pending_' + S.svc.id, { title: S.svc.title, date: S.svc.date, groups: S.svc.groups, theme: S.svc.theme || '', baseVersion: S.svc.version });
   clearTimeout(touch.t); touch.t = setTimeout(retrySave, 600);
+  clearTimeout(touch.p); touch.p = setTimeout(prepareService, 2500);
 }
 let saving = false;
 async function retrySave() {
@@ -513,16 +531,30 @@ async function addItemDialog() {
 
 async function editSlide(g, s) {
   const isNew = !s;
-  const slide = s || { id: uid(), kind: '', label: '', text: '' };
-  const kinds = g.type === 'song' ? Object.entries(SECTION_KINDS).map(([k, v]) => [k, v.label]) : [['', 'Plain'], ['point', 'Point'], ['scripture', 'Scripture'], ['quote', 'Quote']];
-  const kind = h('select', {}, kinds.map(([k, l]) => h('option', { value: k, text: l, selected: slide.kind === k })));
-  const label = h('input', { type: 'text', value: slide.label, placeholder: g.type === 'song' ? 'e.g. Verse 1' : 'Optional label (operator only)' });
-  const text = h('textarea', { rows: 7, value: slide.text, placeholder: 'Slide text' });
-  const r = await modal(isNew ? 'Add slide' : 'Edit slide', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(480px,86vw)' },
-    h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label', label)),
-    h('label', { class: 'f' }, 'Text', text)), [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', value: true }]);
+  const slide = s || { id: uid(), kind: '', label: '', text: '', ref: '' };
+  let body, apply;
+  if (slide.media) {
+    const m = slide.media;
+    const label = h('input', { type: 'text', value: slide.label, placeholder: m.name || 'Optional label (operator only)' });
+    const fit = h('select', {}, h('option', { value: 'contain', text: 'Fit whole picture (bars if needed)', selected: m.fit !== 'cover' }), h('option', { value: 'cover', text: 'Fill the screen (may crop)', selected: m.fit === 'cover' }));
+    const loop = h('input', { type: 'checkbox', checked: !!m.loop }), mute = h('input', { type: 'checkbox', checked: !!m.mute });
+    body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(440px,86vw)' }, h('label', { class: 'f' }, 'Label', label), h('label', { class: 'f' }, 'Size on screen', fit),
+      m.type === 'video' && h('label', { class: 'chk' }, loop, ' Loop the video'), m.type === 'video' && h('label', { class: 'chk' }, mute, ' Play without sound'));
+    apply = () => { slide.label = label.value.trim(); m.fit = fit.value; m.loop = loop.checked; m.mute = mute.checked; };
+  } else {
+    const kinds = g.type === 'song' ? Object.entries(SECTION_KINDS).map(([k, v]) => [k, v.label]) : [['', 'Plain'], ['point', 'Point'], ['scripture', 'Scripture'], ['quote', 'Quote']];
+    const kind = h('select', {}, kinds.map(([k, l]) => h('option', { value: k, text: l, selected: slide.kind === k })));
+    const label = h('input', { type: 'text', value: slide.label, placeholder: g.type === 'song' ? 'e.g. Verse 1' : 'Optional label (operator only)' });
+    const text = h('textarea', { rows: 7, value: slide.text, placeholder: 'Slide text' });
+    const ref = h('input', { type: 'text', value: slide.ref || '', placeholder: 'Reference or attribution, e.g. John 3:16 (WEB) — shown below the text' });
+    body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(480px,86vw)' },
+      h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label', label)),
+      h('label', { class: 'f' }, 'Text', text), g.type !== 'song' && h('label', { class: 'f' }, 'Reference line (optional)', ref));
+    apply = () => { Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: text.value, ref: g.type === 'song' ? '' : ref.value.trim() }); };
+  }
+  const r = await modal(isNew ? 'Add slide' : 'Edit slide', body, [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', value: true }]);
   if (!r) return;
-  Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: text.value });
+  apply();
   if (isNew) g.slides.push(slide);
   touch(); renderCenter(); renderSide();
   if (S.live.slideId === slide.id) publish(); // fix a typo on the live slide without interruption
@@ -615,7 +647,7 @@ async function themeEditor(base) {
   const redraw = () => { applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), t); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
   const bind = (key, el, parse = (v) => v) => { el.addEventListener('input', () => { t[key] = parse(el.type === 'checkbox' ? el.checked : el.value); redraw(); sync(); }); return el; };
   const name = h('input', { type: 'text', value: t.name, oninput: (e) => { t.name = e.target.value; } });
-  const type = bind('type', h('select', {}, h('option', { value: 'gradient', text: 'Gradient', selected: t.type === 'gradient' }), h('option', { value: 'solid', text: 'Solid color', selected: t.type === 'solid' })));
+  const type = bind('type', h('select', {}, h('option', { value: 'gradient', text: 'Gradient', selected: t.type === 'gradient' }), h('option', { value: 'solid', text: 'Solid color', selected: t.type === 'solid' }), h('option', { value: 'image', text: 'Picture', selected: t.type === 'image' })));
   const c1 = bind('c1', h('input', { type: 'color', value: t.c1 })), c2 = bind('c2', h('input', { type: 'color', value: t.c2 }));
   const angle = bind('angle', h('input', { type: 'range', min: 0, max: 360, value: t.angle }), Number);
   const color = bind('color', h('input', { type: 'color', value: t.color }));
@@ -641,7 +673,10 @@ async function themeEditor(base) {
   const margin = bind('margin', h('input', { type: 'range', min: 2, max: 20, value: t.margin }), Number);
   const gradOnly = [c2, angle].map((el) => el.closest ? el : el);
   const rowC2 = h('label', { class: 'f' }, 'Second color', c2), rowAngle = h('label', { class: 'f' }, 'Angle', angle);
-  function sync() { rowC2.style.display = rowAngle.style.display = t.type === 'gradient' ? '' : 'none'; }
+  const imgBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { t.image = m.file; imgBtn.textContent = m.name; redraw(); } } }, S.media.find((m) => m.file === t.image)?.name || (t.image ? 'Picture chosen' : 'Choose a picture…'));
+  const dim = bind('dim', h('input', { type: 'range', min: 0, max: 85, value: t.dim }), Number);
+  const rowImg = h('label', { class: 'f' }, 'Picture', imgBtn), rowDim = h('label', { class: 'f' }, 'Darken (keeps text readable)', dim);
+  function sync() { rowC2.style.display = rowAngle.style.display = t.type === 'gradient' ? '' : 'none'; rowImg.style.display = rowDim.style.display = t.type === 'image' ? '' : 'none'; }
   sync(); void gradOnly;
   const err = h('div', { class: 'err' });
   const body = h('div', { class: 'ed' },
@@ -650,6 +685,7 @@ async function themeEditor(base) {
       h('label', { class: 'f' }, 'Name', name),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Background', type), h('label', { class: 'f' }, 'Color', c1)),
       h('div', { class: 'row2' }, rowC2, rowAngle),
+      h('div', { class: 'row2' }, rowImg, rowDim),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text color', color), h('label', { class: 'f' }, 'Font', font)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Weight', weight), h('label', { class: 'f' }, 'Margin', margin)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
@@ -716,7 +752,9 @@ function goLive(groupId, slideId, { noHistory } = {}) {
   if (S.frozen) return toast('Output is frozen — press F to unfreeze');
   const prev = S.live.slideId;
   if (!noHistory && prev && prev !== slideId) { S.history.push({ groupId: S.live.groupId, slideId: prev }); if (S.history.length > 50) S.history.shift(); }
+  const prevGroup = S.live.groupId;
   S.live = { groupId, slideId, mode: 'slide' };
+  S.videoPaused = false; syncMusicForGroup(prevGroup, groupId);
   publish(); refreshLive();
 }
 function step(d) {
@@ -735,12 +773,13 @@ function payload() {
   const cur = currentRef(); const flat = S.svc ? flattenService(S.svc.groups) : [];
   const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id); const nxt = idx >= 0 ? flat[idx + 1] : null;
   return { by: clientId, n: ++S.n, mode: S.live.mode, church: S.church.name, theme: resolveTheme(cur && cur.group),
-    slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label } : null,
-    next: nxt ? { text: nxt.slide.text } : null,
+    slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', media: cur.slide.media || null } : null,
+    next: nxt ? { text: nxt.slide.text || (nxt.slide.media ? (nxt.slide.media.name || 'Media') : '') } : null,
+    music: S.music ? { file: S.music.file, name: S.music.name || '', volume: S.music.volume, fadeIn: S.music.fadeIn, fadeOut: S.music.fadeOut } : null, musicFadeOut: S.lastFadeOut, mix: S.mix,
     ref: S.svc && cur ? { serviceId: S.svc.id, groupId: cur.group.id, slideId: cur.slide.id } : null };
 }
-function publish() {
-  if (S.frozen) return;
+function publish({ force } = {}) {
+  if (S.frozen && !force) return;
   const p = payload();
   cache.set('last_live', p);
   if (bc) bc.postMessage(p);
@@ -754,17 +793,21 @@ function refreshLive() {
   const lt = resolveTheme(cur && cur.group);
   applyTheme(scr, scr.querySelector('.box'), txt, lt, { background: false });
   scr.style.background = S.live.mode === 'slide' && cur ? themeCss(lt).background : '#000';
-  txt.textContent = S.live.mode === 'logo' ? S.church.name : S.live.mode === 'blank' || !cur ? '' : cur.slide.text;
+  const holder = scr.querySelector('.pmedia'); const box = scr.querySelector('.box'); const m = S.live.mode === 'slide' && cur && cur.slide.media;
+  if (m) { if (holder.dataset.file !== m.file) { holder.replaceChildren(mediaThumb(m, { bare: true })); holder.dataset.file = m.file; } holder.style.display = 'block'; box.style.display = 'none'; scr.style.background = '#000'; }
+  else { holder.style.display = 'none'; holder.dataset.file = ''; if (holder.firstChild) holder.replaceChildren(); box.style.display = ''; }
+  document.getElementById('vctl').classList.toggle('hidden', !(m && m.type === 'video'));
+  const shown = S.live.mode === 'logo' ? { text: S.church.name } : S.live.mode === 'blank' || !cur || m ? { text: '' } : cur.slide;
   badge.textContent = S.frozen ? '❄ FROZEN' : S.live.mode === 'blank' ? 'BLANK' : S.live.mode === 'logo' ? 'LOGO' : cur ? 'LIVE' : '';
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
-  fitText(scr.querySelector('.box'), txt, { min: 6, max: 60 });
+  if (!m) fitSlide(box, txt, shown, { min: 6, max: 60 });
   document.getElementById('bBlank').classList.toggle('active', S.live.mode === 'blank');
   document.getElementById('bLogo').classList.toggle('active', S.live.mode === 'logo');
   document.getElementById('bFreeze').classList.toggle('activew', S.frozen);
   const flat = S.svc ? flattenService(S.svc.groups) : []; const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id);
   document.getElementById('livepos').textContent = cur ? `${idx + 1} / ${flat.length}` : '';
   const nx = idx >= 0 ? flat[idx + 1] : null;
-  document.getElementById('nextline').replaceChildren(...(nx ? [h('b', { text: 'Next: ' }), nx.slide.text.split('\n')[0]] : cur ? ['End of service'] : []));
+  document.getElementById('nextline').replaceChildren(...(nx ? [h('b', { text: 'Next: ' }), (nx.slide.text || (nx.slide.media && (nx.slide.media.name || 'Media')) || '').split('\n')[0]] : cur ? ['End of service'] : []));
   document.querySelectorAll('.slide[data-id]').forEach((el) => {
     const on = el.dataset.id === S.live.slideId && S.live.mode === 'slide';
     el.classList.toggle('live', on);
@@ -803,6 +846,7 @@ function connectWs() {
 }
 async function adoptLive(p) { // another operator (or this one before a reload) moved the live position
   if (S.frozen) return;
+  S.music = p.music ? { ...p.music, auto: true } : null; if (p.mix) S.mix = p.mix; if (p.musicFadeOut != null) S.lastFadeOut = p.musicFadeOut;
   if (p.ref && (!S.svc || S.svc.id !== p.ref.serviceId) && S.services.some((s) => s.id === p.ref.serviceId) && !S.dirty) { await openService(p.ref.serviceId); renderMain(); }
   S.live = { groupId: p.ref ? p.ref.groupId : null, slideId: p.ref ? p.ref.slideId : null, mode: p.mode || 'slide' };
   if (p.ref && S.view === 'item' && groupById(p.ref.groupId) && S.itemId !== p.ref.groupId) { S.itemId = p.ref.groupId; renderSide(); renderCenter(); }
@@ -840,6 +884,202 @@ function showAccount() {
     [{ label: 'Sign out', cls: 'danger', action: async () => { try { await api('/logout', { method: 'POST' }); } catch { /* ignore */ } cache.del('status'); location.reload(); } },
       { label: 'Close', value: null },
       { label: 'Change password', cls: 'primary', action: async () => { try { await api('/me/password', { method: 'POST', body: { current: cur.value, password: nw.value } }); toast('Password changed'); return true; } catch (e) { err.textContent = e.message; return false; } } }]);
+}
+
+// ================= Phase 3: scripture, media, music =================
+const mediaUrl = (f) => '/media/' + f;
+const fmtSize = (n) => (n > 1e8 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e5 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
+
+function mediaThumb(m, { bare } = {}) {
+  const wrap = h('div', { class: 'mthumb' + (bare ? ' bare' : '') });
+  wrap.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain';
+  if (m.type === 'video') { const v = h('video', { src: mediaUrl(m.file) + '#t=0.1', preload: 'metadata', muted: true }); v.muted = true; v.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain'; wrap.append(v, !bare && h('span', { class: 'vbadge' }, icon('play'))); }
+  else { const i = h('img', { src: mediaUrl(m.file), alt: '', loading: 'lazy' }); i.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain'; wrap.append(i); }
+  return wrap;
+}
+
+// ---- upload with progress ----
+function uploadFile(file, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('POST', '/api/media?name=' + encodeURIComponent(file.name));
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => { let d = {}; try { d = JSON.parse(x.responseText); } catch { /* */ } x.status < 300 ? resolve(d) : reject(new Error(d.error || 'Upload failed')); };
+    x.onerror = () => reject(new Error('Upload failed — check your connection.'));
+    x.send(file);
+  });
+}
+async function uploadFiles(files, ui) {
+  const out = [];
+  for (const f of files) {
+    const row = h('div', { class: 'uprow' }, h('span', { text: f.name }), h('progress', { max: 1, value: 0 }));
+    ui && ui.append(row);
+    try { const m = await uploadFile(f, (v) => { row.querySelector('progress').value = v; }); if (!S.media.some((x) => x.id === m.id)) S.media.unshift(m); out.push(m); row.remove(); }
+    catch (e) { row.replaceChildren(h('span', { class: 'bad', text: f.name + ': ' + e.message })); setTimeout(() => row.remove(), 5000); }
+  }
+  cache.set('media', S.media);
+  return out;
+}
+const mediaTile = (m, { onclick, sel } = {}) => h('div', { class: 'mtile' + (sel ? ' sel' : ''), onclick },
+  h('div', { class: 'mt-img' }, m.type === 'audio' ? h('div', { class: 'aicon' }, icon('music')) : mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true })),
+  h('div', { class: 'mt-name', text: m.name, title: m.name }), h('div', { class: 'mt-sub', text: m.type + ' · ' + fmtSize(m.size) }));
+
+/** Pick from the library (and upload new). Returns array of media rows. */
+async function pickMedia({ types = ['image', 'video', 'audio'], multiple = true } = {}) {
+  let chosen = []; const grid = h('div', { class: 'mgrid' }); const ups = h('div', { class: 'uplist' });
+  const accept = { image: 'image/*', video: 'video/*', audio: 'audio/*' };
+  const draw = () => {
+    const items = S.media.filter((m) => types.includes(m.type));
+    grid.replaceChildren(...items.map((m) => mediaTile(m, { sel: chosen.includes(m.id), onclick: () => { chosen = multiple ? (chosen.includes(m.id) ? chosen.filter((x) => x !== m.id) : [...chosen, m.id]) : [m.id]; draw(); } })));
+    if (!items.length) grid.replaceChildren(h('div', { class: 'empty', text: 'Nothing here yet — upload a file.' }));
+  };
+  const inp = h('input', { type: 'file', multiple, accept: types.map((t) => accept[t]).join(','), class: 'hidden', onchange: async () => { const added = await uploadFiles([...inp.files], ups); added.forEach((m) => { if (!chosen.includes(m.id) && types.includes(m.type)) chosen = multiple ? [...chosen, m.id] : [m.id]; }); inp.value = ''; draw(); } });
+  draw();
+  const body = h('div', { class: 'picker' }, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => inp.click() }, icon('upload'), 'Upload…'), inp, h('span', { class: 'sub', text: 'Images, ' + (types.includes('video') ? 'videos, ' : '') + 'or audio you have the rights to use.' })), ups, grid);
+  const r = await modal('Choose ' + (types.length === 1 ? types[0] : 'media'), body, [{ label: 'Cancel', value: null }, { label: 'Choose', cls: 'primary', action: () => (chosen.length ? true : (toast('Pick something first'), false)) }]);
+  return r ? chosen.map((id) => S.media.find((m) => m.id === id)).filter(Boolean) : [];
+}
+
+function renderMedia() {
+  const ups = h('div', { class: 'uplist' });
+  const inp = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*,audio/*', class: 'hidden', onchange: async () => { await uploadFiles([...inp.files], ups); inp.value = ''; renderMedia(); } });
+  const tiles = S.media.map((m) => mediaTile(m, { onclick: () => mediaActions(m) }));
+  const zone = h('div', { class: 'dropzone', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: async (e) => { e.preventDefault(); zone.classList.remove('over'); await uploadFiles([...e.dataTransfer.files], ups); renderMedia(); } },
+    icon('upload'), h('span', { text: 'Drop images, videos and music here, or ' }), h('button', { class: 'btn small', onclick: () => inp.click() }, 'Choose files'), inp);
+  $main.replaceChildren(h('div', { class: 'view-head' }, h('h2', { text: 'Media' }), h('span', { class: 'sub', text: S.media.length + ' files' })), zone, ups,
+    tiles.length ? h('div', { class: 'mgrid' }, tiles) : h('div', { class: 'empty', text: 'No media yet.' }));
+}
+async function mediaActions(m) {
+  const r = await modal(m.name, h('div', { class: 'mpreview' }, m.type === 'audio' ? h('audio', { src: mediaUrl(m.file), controls: true }) : m.type === 'video' ? h('video', { src: mediaUrl(m.file), controls: true }) : h('img', { src: mediaUrl(m.file) }), h('div', { class: 'sub', text: m.type + ' · ' + fmtSize(m.size) })),
+    [{ label: 'Delete', cls: 'danger', value: 'del' }, { label: 'Rename', value: 'ren' }, { label: 'Done', cls: 'primary', value: null }]);
+  if (r === 'ren') { const v = await promptText('Rename', 'Name', m.name); if (v) { await api('/media/' + m.id, { method: 'PUT', body: { name: v } }); m.name = v; cache.set('media', S.media); } }
+  if (r === 'del' && await confirmBox(`Delete “${m.name}”? Slides, themes or music that use it will show nothing.`)) { await api('/media/' + m.id, { method: 'DELETE' }); S.media = S.media.filter((x) => x.id !== m.id); cache.set('media', S.media); }
+  renderMedia();
+}
+async function addMediaSlides(g) {
+  const picked = await pickMedia({ types: ['image', 'video'], multiple: true });
+  if (!picked.length) return;
+  for (const m of picked) g.slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: m.name, fit: 'contain', loop: false, mute: false } });
+  touch(); renderCenter(); renderSide();
+}
+
+// ---- scripture ----
+const tById = () => S.translations;
+const verseHtml = (verses) => verses.map((v) => h('span', { class: 'vs' }, h('sup', { text: v.v }), ' ' + v.text + ' '));
+async function scriptureDialog(g) {
+  const tsel = h('select', {}, S.translations.map((t) => h('option', { value: t.abbr, text: t.abbr + ' — ' + t.name, selected: t.abbr === S.bibleAbbr })));
+  const ref = h('input', { type: 'text', placeholder: 'e.g. John 3:16-18 or Psalm 23', autocomplete: 'off' });
+  const nums = h('input', { type: 'checkbox', checked: localStorage.getItem('wp_pref_vnums') !== '0' });
+  const size = h('select', {}, [['140', 'Large text (fewer words per slide)'], ['220', 'Medium'], ['320', 'Small (more per slide)']].map(([v, l]) => h('option', { value: v, text: l, selected: v === (localStorage.getItem('wp_pref_vsize') || '220') })));
+  const prev = h('div', { class: 'vprev', text: 'Type a reference to preview it.' });
+  const found = h('div', { class: 'sub', style: 'margin:6px 0' });
+  const q = h('input', { type: 'search', placeholder: 'Or search for words…', autocomplete: 'off' });
+  const results = h('div', { class: 'vres' });
+  let data = null, timer = 0, seq = 0;
+  const build = () => {
+    if (!data) return [];
+    const full = formatRef(data.book.name, data.verses, data.ends) + ' (' + data.translation + ')';
+    const parts = splitPassage(data.verses, { maxChars: Number(size.value), numbers: nums.checked });
+    return parts.map((p, i) => ({ id: uid(), kind: 'scripture', label: parts.length > 1 ? `${formatRef(data.book.name, data.verses.filter((v) => p.verses.some((x) => x.c === v.c && x.v === v.v)), data.ends)}` : '', text: p.text, ref: full }));
+  };
+  const draw = () => { const sl = build(); found.textContent = data ? `${sl.length} slide${sl.length === 1 ? '' : 's'}` : ''; };
+  const look = async () => {
+    const my = ++seq; const v = ref.value.trim(); if (!v) { data = null; prev.textContent = 'Type a reference to preview it.'; draw(); return; }
+    try { const d = await api(`/bible/passage?t=${encodeURIComponent(tsel.value)}&ref=${encodeURIComponent(v)}`); if (my !== seq) return; data = d; prev.replaceChildren(h('b', { text: formatRef(d.book.name, d.verses, d.ends) + ' (' + d.translation + ')' }), h('div', {}, verseHtml(d.verses))); }
+    catch (e) { if (my !== seq) return; data = null; prev.replaceChildren(h('span', { class: 'bad', text: e.offline ? 'Scripture lookup needs a connection.' : e.message })); }
+    draw();
+  };
+  const later = () => { clearTimeout(timer); timer = setTimeout(look, 250); };
+  ref.oninput = later; tsel.onchange = () => { S.bibleAbbr = tsel.value; localStorage.setItem('wp_pref_bible', tsel.value); look(); }; size.onchange = nums.onchange = draw;
+  let qt = 0; q.oninput = () => { clearTimeout(qt); qt = setTimeout(async () => { if (q.value.trim().length < 3) return results.replaceChildren(); try { const r = await api(`/bible/search?t=${encodeURIComponent(tsel.value)}&q=${encodeURIComponent(q.value)}`); results.replaceChildren(...r.slice(0, 30).map((x) => h('div', { class: 'vr', onclick: () => { ref.value = `${x.bookName} ${x.c}:${x.v}`; look(); } }, h('b', { text: `${x.bookName} ${x.c}:${x.v}` }), ' ' + x.text))); } catch { /* offline */ } }, 300); };
+  const body = h('div', { class: 'scrip' }, h('label', { class: 'f' }, 'Translation', tsel), h('label', { class: 'f' }, 'Reference', ref), prev, found,
+    h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Slide size', size), h('label', { class: 'chk' }, nums, ' Show verse numbers')), h('hr'), q, results);
+  setTimeout(() => ref.focus(), 30);
+  const r = await modal('Add scripture', body, [{ label: 'Cancel', value: null }, { label: 'Add to service', cls: 'primary', action: () => (data ? true : (toast('Enter a reference first'), false)) }]);
+  if (!r) return;
+  localStorage.setItem('wp_pref_vnums', nums.checked ? '1' : '0'); localStorage.setItem('wp_pref_vsize', size.value);
+  g.slides.push(...build()); touch(); renderCenter(); renderSide();
+}
+
+function renderScripture() {
+  const ref = h('input', { type: 'text', placeholder: 'Look up a passage, e.g. Romans 8:28-30', style: 'max-width:380px' });
+  const tsel = h('select', {}, S.translations.map((t) => h('option', { value: t.abbr, text: t.abbr, selected: t.abbr === S.bibleAbbr })));
+  const out = h('div', { class: 'vprev big', text: 'Look up a passage to read it here.' });
+  const go = async () => { try { const d = await api(`/bible/passage?t=${encodeURIComponent(tsel.value)}&ref=${encodeURIComponent(ref.value)}`); out.replaceChildren(h('b', { text: formatRef(d.book.name, d.verses, d.ends) + ' (' + d.translation + ')' }), h('div', {}, verseHtml(d.verses)), S.svc && curGroup() && curGroup().type !== 'song' && h('button', { class: 'btn small', style: 'margin-top:10px', onclick: async () => { const g = curGroup(); const parts = splitPassage(d.verses, { maxChars: 220 }); const full = formatRef(d.book.name, d.verses, d.ends) + ' (' + d.translation + ')'; g.slides.push(...parts.map((p) => ({ id: uid(), kind: 'scripture', label: '', text: p.text, ref: full }))); touch(); renderSide(); toast('Added to “' + g.name + '”'); } }, icon('plus'), 'Add to open item')); } catch (e) { out.replaceChildren(h('span', { class: 'bad', text: e.message })); } };
+  ref.addEventListener('keydown', (e) => e.key === 'Enter' && go());
+  const rows = S.translations.map((t) => h('tr', {}, h('td', {}, h('b', { text: t.abbr })), h('td', { text: t.name }), h('td', { class: 'sub', text: t.license }), h('td', { class: 'sub', text: t.verses.toLocaleString() + ' verses' }),
+    h('td', {}, !t.builtin && h('button', { class: 'icon', title: 'Remove', text: '🗑', onclick: async () => { if (await confirmBox(`Remove ${t.abbr}? Slides already made from it stay as they are.`, 'Remove')) { await api('/bible/translations/' + t.id, { method: 'DELETE' }); S.translations = S.translations.filter((x) => x.id !== t.id); cache.set('translations', S.translations); renderScripture(); } } }))));
+  $main.replaceChildren(h('div', { class: 'view-head' }, h('h2', { text: 'Scripture' }), ref, tsel, h('button', { class: 'btn primary', onclick: go }, 'Look up')), out,
+    h('div', { class: 'view-head', style: 'margin-top:26px' }, h('h3', { text: 'Translations' }), h('button', { class: 'btn', onclick: importBibleDialog }, icon('upload'), 'Import a translation…')),
+    h('table', { class: 'list' }, h('tbody', {}, rows)));
+}
+async function importBibleDialog() {
+  const file = h('input', { type: 'file', accept: '.txt,.csv,.json,.xml,.osis,.zefania' });
+  const abbr = h('input', { type: 'text', placeholder: 'e.g. NKJV', maxlength: 12 }), name = h('input', { type: 'text', placeholder: 'Full name' });
+  const lic = h('input', { type: 'text', placeholder: 'e.g. Public Domain, or Licensed through our church' });
+  const info = h('div', { class: 'sub', text: 'Supported: plain text (“John 3:16 For God…”), CSV, JSON, Zefania XML, OSIS XML.' }); const err = h('div', { class: 'bad' });
+  file.onchange = () => { const f = file.files[0]; if (f && !name.value) name.value = f.name.replace(/\.[^.]+$/, ''); if (f && !abbr.value) abbr.value = f.name.replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9]/g, '').slice(0, 8).toUpperCase(); };
+  const body = h('div', { class: 'scrip' }, h('label', { class: 'f' }, 'File', file), h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Abbreviation', abbr), h('label', { class: 'f' }, 'Name', name)), h('label', { class: 'f' }, 'License note (required)', lic), info, err);
+  await modal('Import a Bible translation', body, [{ label: 'Cancel', value: null }, { label: 'Import', cls: 'primary', action: async () => {
+    err.textContent = ''; if (!file.files[0]) { err.textContent = 'Choose a file.'; return false; }
+    try { const content = await file.files[0].text(); const r = await api('/bible/import', { method: 'POST', body: { abbr: abbr.value.trim(), name: name.value.trim(), license: lic.value.trim(), filename: file.files[0].name, content } }); toast(`Imported ${r.verses.toLocaleString()} verses (${r.format})`); S.translations = await api('/bible/translations'); cache.set('translations', S.translations); return true; } catch (e) { err.textContent = e.message; return false; } } }]);
+  renderScripture();
+}
+
+// ---- music & audio ----
+async function musicDialog(g) {
+  const m = g.music ? { ...g.music } : null; let cur = m; const nameEl = h('b', { text: cur ? cur.name || cur.file : 'None' });
+  const vol = h('input', { type: 'range', min: 0, max: 100, value: cur ? cur.volume : 70 });
+  const fin = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: cur ? cur.fadeIn : 4, style: 'width:80px' }), fout = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: cur ? cur.fadeOut : 3, style: 'width:80px' });
+  const choose = h('button', { class: 'btn', onclick: async () => { const [a] = await pickMedia({ types: ['audio'], multiple: false }); if (a) { cur = { ...(cur || {}), file: a.file, name: a.name }; nameEl.textContent = a.name; } } }, 'Choose track…');
+  const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: 'Plays when you go live on this item and keeps playing under the slides. It fades out when you move to something without music.' }), h('div', { class: 'row' }, nameEl, choose), h('label', { class: 'f' }, 'Volume', vol), h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Fade in (seconds)', fin), h('label', { class: 'f' }, 'Fade out (seconds)', fout)));
+  const r = await modal('Background music — ' + g.name, body, [{ label: 'Cancel', value: null }, ...(g.music ? [{ label: 'Remove music', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => (cur && cur.file ? true : (toast('Choose a track first'), false)) }]);
+  if (r === 'rm') { delete g.music; } else if (r) { g.music = { file: cur.file, name: cur.name || '', volume: Number(vol.value), fadeIn: Number(fin.value), fadeOut: Number(fout.value) }; } else return;
+  touch(); renderCenter(); renderSide();
+}
+function syncMusicForGroup(prevId, nextId) {
+  const g = groupById(nextId); const pg = groupById(prevId);
+  if (g && g.music) { if (!S.music || S.music.file !== g.music.file) S.music = { ...g.music, auto: true }; else { S.music = { ...S.music, ...g.music, auto: true }; } }
+  else if (S.music && S.music.auto && pg && pg.music) { S.lastFadeOut = S.music.fadeOut; S.music = null; }
+  updateAudioUi();
+}
+function toggleMusic() {
+  if (S.music) { S.lastFadeOut = S.music.fadeOut ?? 3; S.music = null; }
+  else { const g = groupById(S.live.groupId) || curGroup(); const mu = g && g.music; if (!mu) return toast('This item has no music — add some with the Music button.'); S.music = { ...mu, auto: false }; }
+  publish({ force: true }); updateAudioUi();
+}
+function setMix(k, v) { S.mix = { ...S.mix, [k]: Number(v) / 100 }; clearTimeout(setMix.t); setMix.t = setTimeout(() => publish({ force: true }), 60); }
+function sendCmd(action) { const m = { type: 'cmd', action }; if (bc) bc.postMessage(m); if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); }
+function toggleVideo() { S.videoPaused = !S.videoPaused; sendCmd(S.videoPaused ? 'pause' : 'play'); updateAudioUi(); }
+function updateAudioUi() {
+  const t = document.getElementById('atrack'), b = document.getElementById('bMusic'); if (!t || !b) return;
+  t.textContent = S.music ? S.music.name || 'Playing' : 'Off'; b.replaceChildren(icon(S.music ? 'stop' : 'play'), S.music ? 'Stop' : 'Play');
+  const pt = document.getElementById('bPlayT'); if (pt) pt.textContent = S.videoPaused ? 'Play video' : 'Pause video';
+}
+
+// ---- offline media prep: cache every referenced file so the service runs with no internet ----
+async function prepareService() {
+  if (!S.svc || !('caches' in window)) return;
+  const files = new Set();
+  for (const g of S.svc.groups) {
+    if (g.music) files.add(g.music.file);
+    for (const sl of g.slides || []) if (sl.media) files.add(sl.media.file);
+    const th = resolveTheme(g); if (th && th.type === 'image' && th.image) files.add(th.image);
+  }
+  if (!files.size) { S.prep = null; renderPrep(); return; }
+  try {
+    const c = await caches.open('wp-media'); let done = 0; S.prep = { total: files.size, done: 0, fail: 0 }; renderPrep();
+    for (const f of files) {
+      const key = mediaUrl(f);
+      try { if (!(await c.match(key))) { const r = await fetch(key, { credentials: 'same-origin' }); if (r.ok && r.status === 200) await c.put(key, r); else S.prep.fail++; } }
+      catch { S.prep.fail++; }
+      S.prep.done = ++done; renderPrep();
+    }
+  } catch { /* storage unavailable */ }
+}
+function renderPrep() {
+  const el = document.getElementById('prep'); if (!el) return;
+  const p = S.prep; el.textContent = !p ? '' : p.done < p.total ? `Saving media for offline… ${p.done}/${p.total}` : p.fail ? `${p.fail} media file${p.fail > 1 ? 's' : ''} not saved offline` : 'Media saved for offline';
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
