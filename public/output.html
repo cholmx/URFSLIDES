@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Output</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}
+  #stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
+  .layer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .25s ease}
+  .layer.on{opacity:1}
+  .box{width:88%;height:80%;display:flex;align-items:center;justify-content:center}
+  .txt{white-space:pre-wrap;text-align:center;line-height:1.2;font-weight:600;overflow-wrap:anywhere;max-width:100%;text-shadow:0 2px 8px rgba(0,0,0,.6)}
+  #hint{position:fixed;bottom:12px;left:0;right:0;text-align:center;color:#9ca3af;font:14px system-ui;cursor:pointer;display:none}
+</style>
+</head>
+<body>
+<div id="stage"><div class="layer" id="a"><div class="box"><div class="txt"></div></div></div><div class="layer" id="b"><div class="box"><div class="txt"></div></div></div></div>
+<div id="hint">Click for full screen</div>
+<script type="module" src="/output.js"></script>
+</body>
+</html>

@@ -1,0 +1,334 @@
+'use strict';
+const express = require('express');
+const cookieParser = require('cookie-parser');
+const http = require('node:http');
+const path = require('node:path');
+const { WebSocketServer } = require('ws');
+const { openDb } = require('./db');
+const auth = require('./auth');
+
+const COOKIE = 'wp_session';
+const MAX_GROUPS_JSON = 2 * 1024 * 1024;
+
+function createApp(db) {
+  const app = express();
+  app.set('trust proxy', 1);
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '3mb' }));
+  app.use(cookieParser());
+  app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    next();
+  });
+
+  const loginLimiter = auth.makeLimiter(8, 10 * 60 * 1000);
+  const log = (userId, action, item = '') =>
+    db.prepare('INSERT INTO activity (user_id, action, item) VALUES (?, ?, ?)').run(userId ?? null, action, item);
+
+  const needsSetup = () => !db.prepare('SELECT 1 FROM users LIMIT 1').get();
+
+  function setSessionCookie(req, res, userId) {
+    const token = auth.createSession(db, userId);
+    res.cookie(COOKIE, token, {
+      httpOnly: true, sameSite: 'lax', secure: req.secure, maxAge: 1000 * 60 * 60 * 24 * 30, path: '/',
+    });
+  }
+
+  const requireUser = (req, res, next) => {
+    const user = auth.userFromToken(db, req.cookies[COOKIE]);
+    if (!user) return res.status(401).json({ error: 'Not signed in' });
+    req.user = user;
+    next();
+  };
+  const requireAdmin = (req, res, next) =>
+    req.user.isAdmin ? next() : res.status(403).json({ error: 'Admin only' });
+
+  const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
+  const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
+
+  // ---- status / auth ----
+  app.get('/api/status', (req, res) => {
+    const user = auth.userFromToken(db, req.cookies[COOKIE]);
+    const church = db.prepare('SELECT name, timezone FROM church WHERE id = 1').get();
+    res.json({ needsSetup: needsSetup(), user, church });
+  });
+
+  app.post('/api/setup', (req, res) => {
+    if (!needsSetup()) return res.status(403).json({ error: 'Already set up' });
+    const name = str(req.body.name), email = str(req.body.email).toLowerCase();
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const churchName = str(req.body.churchName) || 'My Church';
+    if (!name || !validEmail(email)) return res.status(400).json({ error: 'Name and a valid email are required' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    const { salt, hash } = auth.hashPassword(password);
+    const r = db.prepare('INSERT INTO users (name, email, salt, pass_hash, is_admin) VALUES (?, ?, ?, ?, 1)')
+      .run(name, email, salt, hash);
+    db.prepare('UPDATE church SET name = ? WHERE id = 1').run(churchName);
+    setSessionCookie(req, res, Number(r.lastInsertRowid));
+    log(Number(r.lastInsertRowid), 'setup', churchName);
+    res.json({ ok: true });
+  });
+
+  app.post('/api/login', (req, res) => {
+    const email = str(req.body.email).toLowerCase();
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    const key = `${req.ip}|${email}`;
+    if (!loginLimiter.check(key)) return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+    const u = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+    // Compute a hash even for unknown users to keep timing similar.
+    const ok = u ? auth.verifyPassword(password, u.salt, u.pass_hash) : (auth.hashPassword(password), false);
+    if (!ok) return res.status(401).json({ error: 'Incorrect email or password' });
+    loginLimiter.reset(key);
+    setSessionCookie(req, res, u.id);
+    log(u.id, 'login');
+    res.json({ ok: true });
+  });
+
+  app.post('/api/logout', (req, res) => {
+    auth.destroySession(db, req.cookies[COOKIE]);
+    res.clearCookie(COOKIE, { path: '/' });
+    res.json({ ok: true });
+  });
+
+  app.use('/api', (req, res, next) => (req.path === '/status' ? next() : requireUser(req, res, next)));
+
+  // ---- users (admin) ----
+  app.get('/api/users', requireAdmin, (req, res) => {
+    res.json(db.prepare('SELECT id, name, email, is_admin AS isAdmin, created_at AS createdAt FROM users ORDER BY id').all()
+      .map((u) => ({ ...u, isAdmin: !!u.isAdmin })));
+  });
+  app.post('/api/users', requireAdmin, (req, res) => {
+    const name = str(req.body.name), email = str(req.body.email).toLowerCase();
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (!name || !validEmail(email)) return res.status(400).json({ error: 'Name and a valid email are required' });
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) return res.status(409).json({ error: 'That email already has an account' });
+    const { salt, hash } = auth.hashPassword(password);
+    const r = db.prepare('INSERT INTO users (name, email, salt, pass_hash, is_admin) VALUES (?, ?, ?, ?, ?)')
+      .run(name, email, salt, hash, req.body.isAdmin ? 1 : 0);
+    log(req.user.id, 'user.create', email);
+    res.status(201).json({ id: Number(r.lastInsertRowid) });
+  });
+  app.post('/api/users/:id/password', requireAdmin, (req, res) => {
+    const password = typeof req.body.password === 'string' ? req.body.password : '';
+    if (password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    const { salt, hash } = auth.hashPassword(password);
+    const r = db.prepare('UPDATE users SET salt = ?, pass_hash = ? WHERE id = ?').run(salt, hash, Number(req.params.id));
+    if (!r.changes) return res.status(404).json({ error: 'No such user' });
+    db.prepare('DELETE FROM sessions WHERE user_id = ?').run(Number(req.params.id));
+    log(req.user.id, 'user.password', String(req.params.id));
+    res.json({ ok: true });
+  });
+  app.post('/api/me/password', (req, res) => {
+    const { current, password } = req.body || {};
+    const u = db.prepare('SELECT * FROM users WHERE id = ?').get(req.user.id);
+    if (typeof password !== 'string' || password.length < 8) return res.status(400).json({ error: 'Password must be at least 8 characters' });
+    if (!auth.verifyPassword(String(current || ''), u.salt, u.pass_hash)) return res.status(403).json({ error: 'Current password is incorrect' });
+    const { salt, hash } = auth.hashPassword(password);
+    db.prepare('UPDATE users SET salt = ?, pass_hash = ? WHERE id = ?').run(salt, hash, u.id);
+    res.json({ ok: true });
+  });
+
+  // ---- church / outputs ----
+  app.put('/api/church', requireAdmin, (req, res) => {
+    const name = str(req.body.name);
+    if (!name) return res.status(400).json({ error: 'Name required' });
+    db.prepare('UPDATE church SET name = ? WHERE id = 1').run(name);
+    res.json({ ok: true });
+  });
+  app.get('/api/outputs', (req, res) => res.json(db.prepare('SELECT id, name, token, ratio, background FROM outputs ORDER BY id').all()));
+
+  // ---- songs ----
+  const songRow = (r) => ({ id: r.id, title: r.title, ccli: r.ccli, copyright: r.copyright, lyrics: r.lyrics, sections: JSON.parse(r.sections), updatedAt: r.updated_at });
+  function cleanSections(sections) {
+    if (!Array.isArray(sections) || sections.length > 200) return null;
+    return sections.map((s) => ({ kind: str(s && s.kind, 20) || 'verse', label: str(s && s.label, 60), text: str(s && s.text, 4000) }));
+  }
+  app.get('/api/songs', (req, res) => res.json(db.prepare('SELECT * FROM songs ORDER BY title COLLATE NOCASE').all().map(songRow)));
+  app.post('/api/songs', (req, res) => {
+    const title = str(req.body.title); const sections = cleanSections(req.body.sections);
+    if (!title || !sections) return res.status(400).json({ error: 'Title and sections are required' });
+    const r = db.prepare('INSERT INTO songs (title, ccli, copyright, lyrics, sections) VALUES (?, ?, ?, ?, ?)')
+      .run(title, str(req.body.ccli, 30), str(req.body.copyright, 300), String(req.body.lyrics || '').slice(0, 20000), JSON.stringify(sections));
+    log(req.user.id, 'song.create', title);
+    res.status(201).json(songRow(db.prepare('SELECT * FROM songs WHERE id = ?').get(r.lastInsertRowid)));
+  });
+  app.put('/api/songs/:id', (req, res) => {
+    const title = str(req.body.title); const sections = cleanSections(req.body.sections);
+    if (!title || !sections) return res.status(400).json({ error: 'Title and sections are required' });
+    const r = db.prepare("UPDATE songs SET title=?, ccli=?, copyright=?, lyrics=?, sections=?, updated_at=datetime('now') WHERE id=?")
+      .run(title, str(req.body.ccli, 30), str(req.body.copyright, 300), String(req.body.lyrics || '').slice(0, 20000), JSON.stringify(sections), Number(req.params.id));
+    if (!r.changes) return res.status(404).json({ error: 'No such song' });
+    log(req.user.id, 'song.update', title);
+    res.json(songRow(db.prepare('SELECT * FROM songs WHERE id = ?').get(Number(req.params.id))));
+  });
+  app.delete('/api/songs/:id', (req, res) => {
+    db.prepare('DELETE FROM songs WHERE id = ?').run(Number(req.params.id));
+    log(req.user.id, 'song.delete', String(req.params.id));
+    res.json({ ok: true });
+  });
+
+  // ---- services ----
+  const GROUP_TYPES = ['song', 'sermon', 'looping', 'announcements', 'welcome'];
+  function cleanGroups(groups) {
+    if (!Array.isArray(groups) || groups.length > 200) return null;
+    if (JSON.stringify(groups).length > MAX_GROUPS_JSON) return null;
+    return groups.map((g) => ({
+      id: str(g && g.id, 40),
+      type: GROUP_TYPES.includes(g && g.type) ? g.type : 'sermon',
+      title: str(g && g.title, 200),
+      songId: g && g.songId ? Number(g.songId) || null : null,
+      notes: str(g && g.notes, 2000),
+      slides: Array.isArray(g && g.slides) ? g.slides.slice(0, 500).map((s) => ({
+        id: str(s && s.id, 40), text: str(s && s.text, 4000),
+        kind: str(s && s.kind, 20), label: str(s && s.label, 60),
+      })) : [],
+    }));
+  }
+  const svcRow = (r, full = true) => ({
+    id: r.id, title: r.title, date: r.date, version: r.version, updatedAt: r.updated_at,
+    ...(full ? { groups: JSON.parse(r.groups) } : {}),
+  });
+  app.get('/api/services', (req, res) =>
+    res.json(db.prepare('SELECT * FROM services ORDER BY date DESC, id DESC').all().map((r) => svcRow(r, false))));
+  app.post('/api/services', (req, res) => {
+    const title = str(req.body.title) || 'Untitled service';
+    let groups = [];
+    if (req.body.copyFrom) {
+      const src = db.prepare('SELECT groups FROM services WHERE id = ?').get(Number(req.body.copyFrom));
+      if (src) groups = JSON.parse(src.groups);
+    }
+    const r = db.prepare('INSERT INTO services (title, date, groups, updated_by) VALUES (?, ?, ?, ?)')
+      .run(title, str(req.body.date, 10), JSON.stringify(groups), req.user.id);
+    db.prepare('INSERT INTO service_versions (service_id, version, title, groups, saved_by) VALUES (?, 1, ?, ?, ?)')
+      .run(r.lastInsertRowid, title, JSON.stringify(groups), req.user.id);
+    log(req.user.id, 'service.create', title);
+    res.status(201).json(svcRow(db.prepare('SELECT * FROM services WHERE id = ?').get(r.lastInsertRowid)));
+  });
+  app.get('/api/services/:id', (req, res) => {
+    const r = db.prepare('SELECT * FROM services WHERE id = ?').get(Number(req.params.id));
+    if (!r) return res.status(404).json({ error: 'No such service' });
+    res.json(svcRow(r));
+  });
+  app.put('/api/services/:id', (req, res) => {
+    const id = Number(req.params.id);
+    const cur = db.prepare('SELECT * FROM services WHERE id = ?').get(id);
+    if (!cur) return res.status(404).json({ error: 'No such service' });
+    const groups = cleanGroups(req.body.groups);
+    if (!groups) return res.status(400).json({ error: 'Invalid groups' });
+    if (Number(req.body.baseVersion) !== cur.version) {
+      return res.status(409).json({ error: 'This service was changed by someone else', current: svcRow(cur) });
+    }
+    const title = str(req.body.title) || cur.title;
+    const next = cur.version + 1;
+    db.prepare("UPDATE services SET title=?, date=?, groups=?, version=?, updated_at=datetime('now'), updated_by=? WHERE id=?")
+      .run(title, str(req.body.date, 10), JSON.stringify(groups), next, req.user.id, id);
+    db.prepare('INSERT INTO service_versions (service_id, version, title, groups, saved_by) VALUES (?, ?, ?, ?, ?)')
+      .run(id, next, title, JSON.stringify(groups), req.user.id);
+    // keep history bounded: newest 100 per service
+    db.prepare('DELETE FROM service_versions WHERE service_id = ? AND id NOT IN (SELECT id FROM service_versions WHERE service_id = ? ORDER BY id DESC LIMIT 100)').run(id, id);
+    log(req.user.id, 'service.update', title);
+    res.json(svcRow(db.prepare('SELECT * FROM services WHERE id = ?').get(id)));
+  });
+  app.delete('/api/services/:id', (req, res) => {
+    db.prepare('DELETE FROM services WHERE id = ?').run(Number(req.params.id));
+    log(req.user.id, 'service.delete', String(req.params.id));
+    res.json({ ok: true });
+  });
+  app.get('/api/services/:id/versions', (req, res) =>
+    res.json(db.prepare('SELECT v.id, v.version, v.title, v.saved_at AS savedAt, u.name AS savedBy FROM service_versions v LEFT JOIN users u ON u.id = v.saved_by WHERE service_id = ? ORDER BY v.id DESC').all(Number(req.params.id))));
+  app.post('/api/services/:id/versions/:vid/restore', (req, res) => {
+    const id = Number(req.params.id);
+    const v = db.prepare('SELECT * FROM service_versions WHERE id = ? AND service_id = ?').get(Number(req.params.vid), id);
+    const cur = db.prepare('SELECT * FROM services WHERE id = ?').get(id);
+    if (!v || !cur) return res.status(404).json({ error: 'Not found' });
+    const next = cur.version + 1;
+    db.prepare("UPDATE services SET title=?, groups=?, version=?, updated_at=datetime('now'), updated_by=? WHERE id=?").run(v.title, v.groups, next, req.user.id, id);
+    db.prepare('INSERT INTO service_versions (service_id, version, title, groups, saved_by) VALUES (?, ?, ?, ?, ?)').run(id, next, v.title, v.groups, req.user.id);
+    log(req.user.id, 'service.restore', `${id}@${v.version}`);
+    res.json(svcRow(db.prepare('SELECT * FROM services WHERE id = ?').get(id)));
+  });
+
+  app.get('/api/activity', requireAdmin, (req, res) =>
+    res.json(db.prepare('SELECT a.id, a.action, a.item, a.at, u.name AS user FROM activity a LEFT JOIN users u ON u.id = a.user_id ORDER BY a.id DESC LIMIT 100').all()));
+
+  app.use('/api', (req, res) => res.status(404).json({ error: 'Not found' }));
+
+  // ---- static pages ----
+  const pub = path.join(__dirname, '..', 'public');
+  app.get('/output/:token', (req, res) => res.sendFile(path.join(pub, 'output.html')));
+  app.use(express.static(pub, { maxAge: 0, setHeaders: (res, p) => { if (p.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache'); } }));
+
+  app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
+    if (err && err.type === 'entity.too.large') return res.status(413).json({ error: 'Too large' });
+    if (err && err.type === 'entity.parse.failed') return res.status(400).json({ error: 'Bad JSON' });
+    console.error(err);
+    res.status(500).json({ error: 'Server error' });
+  });
+
+  return app;
+}
+
+// ---- live sync (WebSocket) ----
+function attachLive(server, db) {
+  const wss = new WebSocketServer({ noServer: true, maxPayload: 256 * 1024 });
+  let liveState = null; // last payload published by an operator
+  let seq = 0;
+  const clients = new Set();
+
+  server.on('upgrade', (req, socket, head) => {
+    const url = new URL(req.url, 'http://x');
+    if (url.pathname !== '/ws') return socket.destroy();
+    let role = null;
+    if (url.searchParams.get('role') === 'output') {
+      const tok = url.searchParams.get('token') || '';
+      if (db.prepare('SELECT 1 FROM outputs WHERE token = ?').get(tok)) role = 'output';
+    } else {
+      const cookies = Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p.length === 2));
+      if (auth.userFromToken(db, cookies[COOKIE])) role = 'operator';
+    }
+    if (!role) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
+    wss.handleUpgrade(req, socket, head, (ws) => { ws.role = role; wss.emit('connection', ws); });
+  });
+
+  wss.on('connection', (ws) => {
+    clients.add(ws);
+    ws.isAlive = true;
+    ws.on('pong', () => { ws.isAlive = true; });
+    if (liveState) ws.send(JSON.stringify({ type: 'live', payload: liveState }));
+    ws.on('message', (data) => {
+      if (ws.role !== 'operator') return;
+      let msg; try { msg = JSON.parse(data.toString()); } catch { return; }
+      if (msg && msg.type === 'live' && msg.payload && typeof msg.payload === 'object') {
+        liveState = { ...msg.payload, seq: ++seq, at: Date.now() };
+        const out = JSON.stringify({ type: 'live', payload: liveState });
+        for (const c of clients) if (c.readyState === 1) c.send(out);
+      }
+    });
+    ws.on('close', () => clients.delete(ws));
+  });
+
+  const ping = setInterval(() => {
+    for (const ws of clients) {
+      if (!ws.isAlive) { ws.terminate(); continue; }
+      ws.isAlive = false; ws.ping();
+    }
+  }, 15000);
+  ping.unref();
+  return { wss, getLive: () => liveState };
+}
+
+function start({ port = Number(process.env.PORT) || 3000, dbFile = process.env.DB_FILE || path.join(__dirname, '..', 'data', 'worship.db') } = {}) {
+  const db = openDb(dbFile);
+  const app = createApp(db);
+  const server = http.createServer(app);
+  attachLive(server, db);
+  return new Promise((resolve) => server.listen(port, () => resolve({ server, db, port: server.address().port })));
+}
+
+module.exports = { createApp, attachLive, start };
+
+if (require.main === module) {
+  start().then(({ port }) => console.log(`Worship Presenter running on http://localhost:${port}`));
+}

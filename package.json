@@ -1,0 +1,17 @@
+{
+  "name": "worship-presenter",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Simple, cloud-based worship presentation software",
+  "main": "server/index.js",
+  "scripts": {
+    "start": "node --disable-warning=ExperimentalWarning server/index.js",
+    "test": "node --disable-warning=ExperimentalWarning --test \"test/*.test.js\""
+  },
+  "engines": { "node": ">=22.5" },
+  "dependencies": {
+    "cookie-parser": "^1.4.7",
+    "express": "^5.1.0",
+    "ws": "^8.18.0"
+  }
+}
