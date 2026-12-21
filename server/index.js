@@ -440,6 +440,24 @@ function createApp(db, opts = {}) {
     log(req.user.id, 'song.create', title);
     res.status(201).json(songRow(db.prepare('SELECT * FROM songs WHERE id = ?').get(r.lastInsertRowid)));
   });
+  app.post('/api/songs/bulk', (req, res) => {
+    const list = Array.isArray(req.body.songs) ? req.body.songs : null;
+    if (!list || !list.length || list.length > 500) return res.status(400).json({ error: 'Send between 1 and 500 songs' });
+    const ins = db.prepare('INSERT INTO songs (title, ccli, copyright, lyrics, sections, arrangement, per_slide) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const made = [];
+    db.exec('BEGIN');
+    try {
+      for (const s of list) {
+        const title = str(s && s.title); const sections = cleanSections(s && s.sections);
+        if (!title || !sections || !sections.length) continue;
+        const r = ins.run(title, str(s.ccli, 30), str(s.copyright, 300), String(s.lyrics || '').slice(0, 20000), JSON.stringify(sections), '[]', cleanPerSlide(s.perSlide));
+        made.push(r.lastInsertRowid);
+      }
+      db.exec('COMMIT');
+    } catch (e) { db.exec('ROLLBACK'); throw e; }
+    log(req.user.id, 'song.import', String(made.length));
+    res.status(201).json({ imported: made.length, skipped: list.length - made.length, songs: made.map((id) => songRow(db.prepare('SELECT * FROM songs WHERE id = ?').get(id))) });
+  });
   app.put('/api/songs/:id', (req, res) => {
     const title = str(req.body.title); const sections = cleanSections(req.body.sections);
     if (!title || !sections) return res.status(400).json({ error: 'Title and sections are required' });

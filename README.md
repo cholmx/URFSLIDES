@@ -104,5 +104,9 @@ Run it behind HTTPS in production so login cookies are marked secure.
 - **Slide fade**: each output has a *When the slide changes* setting (Instant, Quick fade — the default, Smooth, Slow).
 - **Service templates**: use *Save as template* in the service tools to keep a service's order of items (no dates). Choose it under *Start from → Templates* when making a new service; delete it from the same dialog.
 
+## Added: bulk song import
+
+- Songs tab → **Import songs**: pick many files at once (plain text, ChordPro, OpenSong) or paste several songs separated by a `---` line. Chords are removed, and a preview lets you rename or untick songs before importing. Titles already in the library are unticked.
+
 ## Not built yet
 NDI output, chords / lead sheets, CCLI reporting.

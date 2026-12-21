@@ -1,5 +1,6 @@
 import { qrSvg } from '/qr.mjs';
 import { parsePptx } from '/pptx.mjs';
+import { parseSongText } from '/songimport.mjs';
 import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const root = document.getElementById('app');
@@ -368,7 +369,7 @@ function renderSongs() {
   const songs = S.songs.filter((s) => !q || s.title.toLowerCase().includes(q) || s.lyrics.toLowerCase().includes(q));
   const search = h('input', { type: 'search', placeholder: 'Search songs and lyrics…', value: S.songQuery, style: 'max-width:340px', oninput: (e) => { S.songQuery = e.target.value; const pos = e.target.selectionStart; renderSongs(); const i = $main.querySelector('input[type=search]'); i.focus(); i.setSelectionRange(pos, pos); } });
   $main.replaceChildren(
-    h('div', { class: 'view-head' }, h('h2', { text: 'Songs' }), search, h('button', { class: 'btn primary', onclick: () => songDialog(null) }, icon('plus'), 'New song')),
+    h('div', { class: 'view-head' }, h('h2', { text: 'Songs' }), search, h('button', { class: 'btn', onclick: importSongsDialog }, icon('upload'), 'Import songs'), h('button', { class: 'btn primary', onclick: () => songDialog(null) }, icon('plus'), 'New song')),
     songs.length ? h('table', { class: 'list' },
       h('thead', {}, h('tr', {}, ['Title', 'Sections', 'CCLI', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, songs.map((s) => h('tr', { class: 'row', onclick: () => songDialog(s) },
@@ -378,6 +379,50 @@ function renderSongs() {
         h('td', {}, S.svc && h('button', { class: 'btn small', text: 'Add to service', onclick: (e) => { e.stopPropagation(); addSongToService(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Delete “${s.title}” from the library? Services that already use it keep their copy.`)) { await api('/songs/' + s.id, { method: 'DELETE' }); S.songs = S.songs.filter((x) => x.id !== s.id); cache.set('songs', S.songs); renderSongs(); } } })))))
     ) : h('div', { class: 'empty', text: S.songs.length ? 'No matches.' : 'No songs yet. Add your first song — just paste the lyrics.' }));
+}
+
+async function importSongsDialog() {
+  let rows = [];
+  const list = h('div', { class: 'songpick', style: 'max-height:280px;overflow:auto' });
+  const err = h('div', { class: 'err' }), summary = h('div', { class: 'sub' });
+  const have = () => new Set(S.songs.map((x) => x.title.trim().toLowerCase()));
+  const draw = () => {
+    const h0 = have();
+    rows.forEach((r) => { r.dup = h0.has(r.title.trim().toLowerCase()); });
+    list.replaceChildren(...rows.map((r) => h('label', { style: 'display:flex;gap:8px;align-items:center;padding:4px 6px' },
+      h('input', { type: 'checkbox', checked: r.on, onchange: (e) => { r.on = e.target.checked; draw(); } }),
+      h('input', { type: 'text', value: r.title, style: 'flex:1', oninput: (e) => { r.title = e.target.value; } }),
+      h('span', { class: 'sub', text: r.dup ? 'already in library' : r.sections + ' sections' }))));
+    const n = rows.filter((r) => r.on).length;
+    summary.textContent = rows.length ? `${n} of ${rows.length} will be added. Songs already in the library are unticked.` : 'Choose files or paste songs to see them here.';
+  };
+  const add = (name, text) => {
+    for (const s of parseSongText(name, text)) {
+      const sections = parseLyrics(s.lyrics).length; if (!sections) continue;
+      const dup = have().has(s.title.trim().toLowerCase()) || rows.some((r) => r.title.trim().toLowerCase() === s.title.trim().toLowerCase());
+      rows.push({ ...s, sections, on: !dup });
+    }
+    draw();
+  };
+  const file = h('input', { type: 'file', multiple: true, accept: '.txt,.cho,.crd,.chordpro,.pro,.xml,.onsong,text/plain,application/xml,text/xml', onchange: async () => {
+    err.textContent = '';
+    for (const f of file.files) { if (f.size > 500000) { err.textContent = `“${f.name}” is too large to be a song and was skipped.`; continue; } add(f.name, await f.text()); }
+    file.value = '';
+  } });
+  const paste = h('textarea', { rows: 6, placeholder: 'Or paste several songs here. Put a line of --- between songs, and the song title on the first line of each.' });
+  const body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(620px,86vw)' },
+    h('div', { class: 'sub', text: 'Choose many files at once: plain text, ChordPro, or OpenSong. Chords are removed. Each song is split into sections the same way as pasted lyrics.' }),
+    file, paste, h('button', { class: 'btn small', type: 'button', text: 'Add pasted songs', onclick: () => { add('Pasted song', paste.value); paste.value = ''; } }), list, summary, err);
+  draw();
+  const r = await modal('Import songs', body, [{ label: 'Cancel', value: null }, { label: 'Import', cls: 'primary', action: async () => {
+    const pick = rows.filter((x) => x.on && x.title.trim()); if (!pick.length) { err.textContent = 'Nothing selected to import.'; return false; }
+    try {
+      const res = await api('/songs/bulk', { method: 'POST', body: { songs: pick.map((x) => ({ title: x.title, ccli: x.ccli, copyright: x.copyright, lyrics: x.lyrics, sections: parseLyrics(x.lyrics) })) } });
+      S.songs = [...S.songs, ...res.songs].sort((a, b) => a.title.localeCompare(b.title)); cache.set('songs', S.songs);
+      return res.imported;
+    } catch (e) { err.textContent = e.offline ? 'You are offline — import once you reconnect.' : e.message; return false; }
+  } }]);
+  if (r) { renderSongs(); toast(`Imported ${r} song${r === 1 ? '' : 's'}`); }
 }
 
 async function songDialog(song) {

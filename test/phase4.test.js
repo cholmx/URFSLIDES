@@ -124,3 +124,27 @@ test('service templates: save, start a service from one (fresh ids), replace by 
   assert.equal((await call('DELETE', `/api/templates/${t.data.id}`)).status, 200); assert.equal((await call('GET', '/api/templates')).data.length, 0);
   assert.equal((await call('GET', '/api/templates', null, '')).status, 401);
 });
+
+test('bulk song import: endpoint saves many at once, skips empties', async () => {
+  const lyrics = 'Verse 1\nAmazing grace\nHow sweet\n\nChorus\nPraise Him';
+  const { parseLyrics } = await import('../public/lib.mjs');
+  const r = await call('POST', '/api/songs/bulk', { songs: [
+    { title: 'One', lyrics, sections: parseLyrics(lyrics), ccli: '123' }, { title: 'Two', lyrics, sections: parseLyrics(lyrics) }, { title: '', sections: [] }, { title: 'Empty', sections: [] }] });
+  assert.equal(r.status, 201); assert.equal(r.data.imported, 2); assert.equal(r.data.skipped, 2);
+  assert.equal(r.data.songs[0].sections.length, 2); assert.equal(r.data.songs[0].ccli, '123');
+  assert.equal((await call('POST', '/api/songs/bulk', { songs: [] })).status, 400);
+  assert.equal((await call('POST', '/api/songs/bulk', { songs: [{ title: 'x' }] }, '')).status, 401);
+});
+
+test('song file parser: plain text, several songs, ChordPro, OpenSong', async () => {
+  const { parseSongText } = await import('../public/songimport.mjs');
+  const plain = parseSongText('How_Great.txt', 'Verse 1\nG  C  D\nHow great is our God\n\nChorus\nSing');
+  assert.equal(plain.length, 1); assert.equal(plain[0].title, 'How Great'); assert.ok(!plain[0].lyrics.includes('G  C'));
+  const multi = parseSongText('all.txt', 'Song A\nCCLI: 42\nVerse 1\nLine a\n---\nSong B\nVerse 1\nLine b');
+  assert.deepEqual(multi.map((s) => s.title), ['Song A', 'Song B']); assert.equal(multi[0].ccli, '42'); assert.ok(multi[1].lyrics.startsWith('Verse 1'));
+  const cho = parseSongText('x.cho', '{title: Cho Song}\n{copyright: Me}\n{start_of_chorus}\n[G]Hello [C]world\n{end_of_chorus}');
+  assert.equal(cho[0].title, 'Cho Song'); assert.equal(cho[0].copyright, 'Me'); assert.equal(cho[0].lyrics, 'Chorus\nHello world');
+  const os = parseSongText('Song', '<song><title>Open &amp; Song</title><ccli>9</ccli><lyrics>[V1]\n.G C\n First line\n Second\n\n[C]\n Sing it</lyrics></song>');
+  assert.equal(os[0].title, 'Open & Song'); assert.equal(os[0].ccli, '9'); assert.equal(os[0].lyrics, 'Verse 1\nFirst line\nSecond\n\nChorus\nSing it');
+  assert.deepEqual(parseSongText('empty.txt', '   '), []);
+});
