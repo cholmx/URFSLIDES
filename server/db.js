@@ -67,6 +67,14 @@ function openDb(file, { seedBible = true } = {}) {
       ratio TEXT NOT NULL DEFAULT '16:9',
       background TEXT NOT NULL DEFAULT 'opaque'
     );
+    CREATE TABLE IF NOT EXISTS service_templates (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      name TEXT NOT NULL,
+      groups TEXT NOT NULL DEFAULT '[]',
+      theme TEXT NOT NULL DEFAULT '',
+      created_by INTEGER,
+      created_at TEXT NOT NULL DEFAULT (datetime('now'))
+    );
     CREATE TABLE IF NOT EXISTS activity (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER,

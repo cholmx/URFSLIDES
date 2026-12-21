@@ -25,7 +25,7 @@ test('config validation clamps values and only streams can be transparent', () =
   const c = cleanConfig({ kind: 'main', transparent: true, band: 999, inset: -5, width: 'x', pos: 'weird', ratio: '21:9' });
   assert.equal(c.transparent, false); assert.equal(c.band, 100); assert.equal(c.inset, 0); assert.equal(c.width, 88); assert.equal(c.pos, 'bottom'); assert.equal(c.ratio, '16:9');
   const s = cleanConfig({ kind: 'stream', transparent: true, pos: 'top', ratio: '4:3' });
-  assert.equal(s.transparent, true); assert.equal(s.pos, 'top'); assert.equal(s.ratio, '4:3'); assert.equal(s.audio, false);
+  assert.equal(s.fade, 250); assert.equal(cleanConfig({ fade: 500 }).fade, 500); assert.equal(cleanConfig({ fade: 9999 }).fade, 250); assert.equal(s.transparent, true); assert.equal(s.pos, 'top'); assert.equal(s.ratio, '4:3'); assert.equal(s.audio, false);
 });
 
 test('outputs: create, update, public config by token, regenerate, delete', async () => {
@@ -104,4 +104,23 @@ test('countdown targets: weekly recurrence, one-off dates, durations, formatting
   assert.equal(fmtCountdown(330000), '5:30'); assert.equal(fmtCountdown(3725000), '1:02:05'); assert.equal(fmtCountdown(-5), '0:00');
   assert.equal(slideActive({ from: '2026-12-25' }, '2026-12-21'), false); assert.equal(slideActive({ to: '2026-12-20' }, '2026-12-21'), false);
   assert.equal(slideActive({ from: '2026-12-01', to: '2026-12-31' }, '2026-12-21'), true); assert.equal(slideActive({}, '2026-12-21'), true);
+});
+
+test('service templates: save, start a service from one (fresh ids), replace by name, delete', async () => {
+  const svc = (await call('POST', '/api/services', { title: 'Sunday' })).data;
+  const groups = [{ id: 'g1', type: 'welcome', title: 'Welcome', slides: [{ id: 's1', text: 'Welcome' }] }, { id: 'g2', type: 'song', title: 'Song slot', slides: [] }];
+  await call('PUT', `/api/services/${svc.id}`, { baseVersion: svc.version, groups });
+  const t = await call('POST', '/api/templates', { name: 'Sunday morning', fromService: svc.id });
+  assert.equal(t.status, 201);
+  assert.equal((await call('POST', '/api/templates', { name: '  ', fromService: svc.id })).status, 400);
+  assert.equal((await call('POST', '/api/templates', { name: 'X', fromService: 99999 })).status, 404);
+  const list = (await call('GET', '/api/templates')).data; assert.equal(list[0].name, 'Sunday morning'); assert.equal(list[0].items, 2);
+  const made = await call('POST', '/api/services', { title: 'Dec 28', date: '2026-12-28', templateId: t.data.id });
+  assert.equal(made.status, 201); assert.deepEqual(made.data.groups.map((g) => g.title), ['Welcome', 'Song slot']);
+  assert.notEqual(made.data.groups[0].id, 'g1'); assert.notEqual(made.data.groups[0].slides[0].id, 's1');
+  const again = await call('POST', '/api/templates', { name: 'sunday MORNING', fromService: svc.id }); assert.equal(again.status, 200); assert.equal(again.data.replaced, true);
+  assert.equal((await call('GET', '/api/templates')).data.length, 1);
+  assert.equal((await call('POST', '/api/services', { title: 'x', templateId: 9999 })).status, 404);
+  assert.equal((await call('DELETE', `/api/templates/${t.data.id}`)).status, 200); assert.equal((await call('GET', '/api/templates')).data.length, 0);
+  assert.equal((await call('GET', '/api/templates', null, '')).status, 401);
 });

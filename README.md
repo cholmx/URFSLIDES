@@ -99,5 +99,10 @@ Run it behind HTTPS in production so login cookies are marked secure.
 - `public/` operator app (`app.js`), projector output (`output.js`), shared helpers (`lib.mjs`), service worker
 - `test/` API, auth, sync and lyrics-parser tests
 
+## Added: slide fade and service templates
+
+- **Slide fade**: each output has a *When the slide changes* setting (Instant, Quick fade — the default, Smooth, Slow).
+- **Service templates**: use *Save as template* in the service tools to keep a service's order of items (no dates). Choose it under *Start from → Templates* when making a new service; delete it from the same dialog.
+
 ## Not built yet
 NDI output, chords / lead sheets, CCLI reporting.

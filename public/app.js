@@ -218,6 +218,7 @@ function renderSide() {
       h('button', { class: 'icon', title: 'Add item', text: '＋', onclick: addItemDialog }),
       h('button', { class: 'icon', title: 'Rename service', text: '✎', onclick: renameService }),
       h('button', { class: 'icon', title: 'Service theme', onclick: () => pickTheme(null) }, icon('palette')),
+      h('button', { class: 'icon', title: 'Save as template', onclick: saveTemplate }, icon('copy')),
       h('button', { class: 'icon', title: 'Undo edit (Ctrl+Z)', text: '↶', onclick: () => undoEdit(1) }),
       h('button', { class: 'icon', title: 'Redo (Ctrl+Shift+Z)', text: '↷', onclick: () => undoEdit(-1) }),
       h('button', { class: 'icon', title: 'Version history', text: '↺', onclick: showHistory }))));
@@ -509,9 +510,15 @@ async function newServiceDialog() {
   const title = h('input', { type: 'text', value: 'Sunday Service' });
   const next = new Date(); next.setDate(next.getDate() + ((7 - next.getDay()) % 7 || 7));
   const date = h('input', { type: 'date', value: next.toISOString().slice(0, 10) });
-  const copy = h('select', {}, h('option', { value: '', text: 'Start empty' }), ...S.services.map((s) => h('option', { value: s.id, text: `Copy of “${s.title}”${s.date ? ' (' + s.date + ')' : ''}` })));
-  const r = await modal('New service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(420px,86vw)' }, h('label', { class: 'f' }, 'Title', title), h('label', { class: 'f' }, 'Date', date), h('label', { class: 'f' }, 'Start from', copy)),
-    [{ label: 'Cancel', value: null }, { label: 'Create', cls: 'primary', action: async () => { try { return await api('/services', { method: 'POST', body: { title: title.value, date: date.value, copyFrom: copy.value || undefined } }); } catch (e) { toast(e.offline ? 'You are offline.' : e.message); return false; } } }]);
+  let templates = []; try { templates = await api('/templates'); } catch { /* offline: no templates */ }
+  const copy = h('select', {}, h('option', { value: '', text: 'Start empty' }), templates.length ? h('optgroup', { label: 'Templates' }, ...templates.map((t) => h('option', { value: 't' + t.id, text: `${t.name} (${t.items} item${t.items === 1 ? '' : 's'})` }))) : null, h('optgroup', { label: 'Copy a service' }, ...S.services.map((s) => h('option', { value: s.id, text: `Copy of “${s.title}”${s.date ? ' (' + s.date + ')' : ''}` }))));
+  const del = h('button', { class: 'btn small danger hidden', type: 'button', text: 'Delete this template', onclick: async () => {
+    const id = Number(copy.value.slice(1)); if (!(await confirmBox('Delete this template? Services already made from it are not affected.'))) return;
+    await api('/templates/' + id, { method: 'DELETE' }); copy.querySelector(`option[value="t${id}"]`).remove(); copy.value = ''; del.classList.add('hidden');
+  } });
+  copy.addEventListener('change', () => del.classList.toggle('hidden', !copy.value.startsWith('t')));
+  const r = await modal('New service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(420px,86vw)' }, h('label', { class: 'f' }, 'Title', title), h('label', { class: 'f' }, 'Date', date), h('label', { class: 'f' }, 'Start from', copy), del),
+    [{ label: 'Cancel', value: null }, { label: 'Create', cls: 'primary', action: async () => { try { return await api('/services', { method: 'POST', body: { title: title.value, date: date.value, copyFrom: copy.value && !copy.value.startsWith('t') ? copy.value : undefined, templateId: copy.value.startsWith('t') ? Number(copy.value.slice(1)) : undefined } }); } catch (e) { toast(e.offline ? 'You are offline.' : e.message); return false; } } }]);
   if (!r) return;
   S.services.unshift({ id: r.id, title: r.title, date: r.date, version: r.version, updatedAt: r.updatedAt }); cache.set('services', S.services);
   cache.set('svc_' + r.id, r);
@@ -953,6 +960,7 @@ async function showOutputs() {
     const name = h('input', { type: 'text', value: o.name, onchange: (e) => e.target.value.trim() && save({}, e.target.value.trim()) });
     const kind = h('select', { onchange: (e) => save({ kind: e.target.value, ...(e.target.value === 'stream' ? { transparent: true } : {}) }) }, Object.entries(KIND_LABEL).map(([k, l]) => h('option', { value: k, text: l, selected: c.kind === k })));
     const ratio = h('select', { onchange: (e) => save({ ratio: e.target.value }) }, ['16:9', '16:10', '4:3'].map((r) => h('option', { value: r, text: r, selected: c.ratio === r })));
+    const fade = h('select', { onchange: (e) => save({ fade: Number(e.target.value) }) }, [[0, 'Instant (no fade)'], [250, 'Quick fade'], [500, 'Smooth fade'], [800, 'Slow fade']].map(([v, l]) => h('option', { value: v, text: l, selected: c.fade === v })));
     const clear = h('input', { type: 'checkbox', checked: c.transparent, onchange: (e) => save({ transparent: e.target.checked }) });
     const audio = h('input', { type: 'checkbox', checked: c.audio, onchange: (e) => save({ audio: e.target.checked }) });
     // live preview of where the text will sit
@@ -964,6 +972,7 @@ async function showOutputs() {
     wrap.replaceChildren(list, h('div', { class: 'oedit' },
       h('label', { class: 'f' }, 'Name', name), h('label', { class: 'f' }, 'Backup screen?', mirror), c.mirrorOf ? h('div', { class: 'sub', text: 'Shows exactly what the main screen shows, with the same layout. Keep its link open on a second computer in case the first one fails.' }) : null, !c.mirrorOf && h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Type', kind), h('label', { class: 'f' }, 'Aspect ratio', ratio)),
       stream && h('label', { class: 'chk' }, clear, ' Transparent background (text only — pictures and video stay solid)'),
+      c.kind !== 'stage' && !c.mirrorOf && h('label', { class: 'f' }, 'When the slide changes', fade),
       c.kind !== 'stage' && h('label', { class: 'chk' }, audio, ' Plays sound (music and video) from this output'),
       c.kind === 'stage' && h('div', { class: 'sub', text: 'Shows the current slide text, the next slide and a clock. Pictures and video appear as a label.' }),
       stream && h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Text position' }), h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, Object.entries(POS_PRESETS).map(([l, v]) => h('button', { class: 'btn small', text: l, onclick: () => save(v) }))), pv,
@@ -1589,6 +1598,15 @@ async function importSlidesDialog(target) {
   } }]);
   urls.forEach((u) => URL.revokeObjectURL(u));
   return r;
+}
+
+async function saveTemplate() {
+  if (!S.svc) return;
+  const name = await promptText('Save as template', 'Template name (e.g. Sunday morning)', S.svc.title.replace(/\s*\d{4}-\d{2}-\d{2}$/, ''));
+  if (!name) return;
+  if (S.dirty) await retrySave();
+  try { const r = await api('/templates', { method: 'POST', body: { name, fromService: S.svc.id } }); toast(r.replaced ? `Template “${name}” updated` : `Saved template “${name}”. Choose it when you create a new service.`); }
+  catch (e) { toast(e.offline ? 'Saving a template needs a connection.' : e.message); }
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

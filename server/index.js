@@ -514,10 +514,34 @@ function createApp(db, opts = {}) {
   });
   app.get('/api/services', (req, res) =>
     res.json(db.prepare('SELECT * FROM services ORDER BY date DESC, id DESC').all().map((r) => svcRow(r, false))));
+  // ---- service templates: a saved starting point for new services ----
+  const freshIds = (groups) => groups.map((g) => ({ ...g, id: require('node:crypto').randomBytes(5).toString('hex'), slides: g.slides.map((s) => ({ ...s, id: require('node:crypto').randomBytes(5).toString('hex') })) }));
+  app.get('/api/templates', (req, res) => res.json(db.prepare('SELECT id, name, groups, created_at AS createdAt FROM service_templates ORDER BY name COLLATE NOCASE').all().map((r) => ({ id: r.id, name: r.name, items: JSON.parse(r.groups).length, createdAt: r.createdAt }))));
+  app.post('/api/templates', (req, res) => {
+    const name = str(req.body.name, 80); if (!name) return res.status(400).json({ error: 'Give the template a name.' });
+    if (db.prepare('SELECT COUNT(*) AS n FROM service_templates').get().n >= 50) return res.status(400).json({ error: 'Template limit reached. Delete one first.' });
+    const src = db.prepare('SELECT groups, theme FROM services WHERE id = ?').get(Number(req.body.fromService));
+    if (!src) return res.status(404).json({ error: 'No such service' });
+    const existing = db.prepare('SELECT id FROM service_templates WHERE name = ? COLLATE NOCASE').get(name); // same name replaces it
+    if (existing) db.prepare('UPDATE service_templates SET groups = ?, theme = ?, created_by = ? WHERE id = ?').run(src.groups, src.theme, req.user.id, existing.id);
+    const id = existing ? existing.id : Number(db.prepare('INSERT INTO service_templates (name, groups, theme, created_by) VALUES (?, ?, ?, ?)').run(name, src.groups, src.theme, req.user.id).lastInsertRowid);
+    log(req.user.id, 'template.save', name);
+    res.status(existing ? 200 : 201).json({ id, name, replaced: !!existing });
+  });
+  app.delete('/api/templates/:id', (req, res) => {
+    const r = db.prepare('SELECT name FROM service_templates WHERE id = ?').get(Number(req.params.id));
+    if (!r) return res.status(404).json({ error: 'No such template' });
+    db.prepare('DELETE FROM service_templates WHERE id = ?').run(Number(req.params.id)); log(req.user.id, 'template.delete', r.name);
+    res.json({ ok: true });
+  });
   app.post('/api/services', (req, res) => {
     const title = str(req.body.title) || 'Untitled service';
     let groups = [];
-    if (req.body.copyFrom) {
+    if (req.body.templateId) {
+      const t = db.prepare('SELECT groups, theme FROM service_templates WHERE id = ?').get(Number(req.body.templateId));
+      if (!t) return res.status(404).json({ error: 'That template no longer exists.' });
+      groups = freshIds(JSON.parse(t.groups)); req.body.theme = req.body.theme || t.theme;
+    } else if (req.body.copyFrom) {
       const src = db.prepare('SELECT groups FROM services WHERE id = ?').get(Number(req.body.copyFrom));
       if (src) groups = JSON.parse(src.groups);
     } else if (req.body.groups !== undefined) {
