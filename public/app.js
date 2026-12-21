@@ -1,3 +1,4 @@
+import { qrSvg } from '/qr.mjs';
 import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const root = document.getElementById('app');
@@ -23,7 +24,7 @@ const P = {
   palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 2-.8 2-1.8 0-.5-.2-.9-.5-1.3-.3-.4-.5-.8-.5-1.3 0-1 .8-1.8 1.8-1.8H17a4 4 0 0 0 4-4C21 6.5 17 3 12 3z"/><circle cx="7.5" cy="11" r="1"/><circle cx="10" cy="7.5" r="1"/><circle cx="14.5" cy="7.5" r="1"/>',
   book: '<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 8h6"/>', image: '<rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10" r="1.6"/><path d="M21 16l-5-5-8 9"/>',
   stop: '<rect x="6" y="6" width="12" height="12" rx="2" class="s"/>', pause: '<path d="M8 5v14M16 5v14"/>', restart: '<path d="M4 12a8 8 0 1 1 2.5 5.8"/><path d="M4 18v-5h5"/>', upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', speaker: '<path d="M4 9v6h4l5 4V5L8 9zM16.5 8.5a5 5 0 0 1 0 7"/>',
-  check: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>', keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>',
+  check: '<circle cx="12" cy="12" r="8.5"/><path d="M8.5 12.2l2.4 2.4 4.6-5"/>', phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>', keyboard: '<rect x="2.5" y="6" width="19" height="12" rx="2.5"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/>', search: '<circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/>', clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>', loop: '<path d="M17 3l3 3-3 3"/><path d="M4 11V9a3 3 0 0 1 3-3h13M7 21l-3-3 3-3"/><path d="M20 13v2a3 3 0 0 1-3 3H4"/>',
   warn: '<path d="M12 4l9.5 16.5h-19z"/><path d="M12 10v4.5M12 17.5h.01"/>',
 };
 const GLYPH = { '▮': 'pause',  '＋': 'plus', '✎': 'pencil', '⧉': 'copy', '✕': 'x', '🗑': 'trash', '↑': 'up', '↓': 'down', '↺': 'history', '◀': 'prev', '▶': 'next', '🖥': 'display', '♪': 'music', '👥': 'users' };
@@ -175,6 +176,7 @@ function renderMain() {
       h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('scripture', 'Scripture'), tab('media', 'Media'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
+      h('button', { class: 'btn small', title: 'Control from a phone', onclick: showRemote }, icon('phone'), 'Remote'),
       h('button', { class: 'btn small', title: 'Pre-service checklist', onclick: showChecklist }, icon('check'), 'Checklist'),
       h('button', { class: 'btn small', title: 'Search (/ or Ctrl+K)', onclick: openSearch }, icon('search'), 'Search'),
       h('button', { class: 'btn small', title: 'Keyboard shortcuts', onclick: showKeys }, icon('keyboard')),
@@ -253,7 +255,7 @@ function renderSide() {
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
       h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
       h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Video vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.video * 100), oninput: (e) => setMix('video', e.target.value) }))));
-  $side.replaceChildren(head, list, $liveWrap); updateAudioUi();
+  $side.replaceChildren(head, list, $liveWrap); updateAudioUi(); scheduleOutline();
 }
 
 // drag-reorder helper (HTML5 DnD)
@@ -909,11 +911,12 @@ let wsDelay = 1000;
 function connectWs() {
   const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   S.ws = ws;
-  ws.onopen = () => { S.wsOpen = true; wsDelay = 1000; updateStatus(); };
+  ws.onopen = () => { S.wsOpen = true; wsDelay = 1000; updateStatus(); scheduleOutline(); };
   ws.onclose = () => { S.wsOpen = false; updateStatus(); setTimeout(connectWs, wsDelay); wsDelay = Math.min(wsDelay * 2, 15000); };
   ws.onerror = () => ws.close();
   ws.onmessage = async (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }
+    if (m.type === 'rc') return runRemote(m);
     if (m.type !== 'live' || !m.payload || m.payload.by === clientId) return;
     adoptLive(m.payload);
   };
@@ -1161,6 +1164,7 @@ function setMix(k, v) { S.mix = { ...S.mix, [k]: Number(v) / 100 }; clearTimeout
 function sendCmd(action) { const m = { type: 'cmd', action }; if (bc) bc.postMessage(m); if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(m)); }
 function toggleVideo() { S.videoPaused = !S.videoPaused; sendCmd(S.videoPaused ? 'pause' : 'play'); updateAudioUi(); }
 function updateAudioUi() {
+  scheduleOutline();
   const t = document.getElementById('atrack'), b = document.getElementById('bMusic'); if (!t || !b) return;
   t.textContent = S.music ? S.music.name || 'Playing' : 'Off'; b.replaceChildren(icon(S.music ? 'stop' : 'play'), S.music ? 'Stop' : 'Play');
   const pt = document.getElementById('bPlayT'); if (pt) pt.textContent = S.videoPaused ? 'Play video' : 'Pause video';
@@ -1463,6 +1467,64 @@ async function importServiceFile() {
       S.services = await api('/services'); cache.set('services', S.services); toast('Imported “' + r.title + '”'); await openService(r.id); S.view = 'home'; renderMain();
     } catch { toast('That file isn’t a service backup.'); }
   }; inp.click();
+}
+
+// ================= Phone remote =================
+// A phone opens a private link; its taps arrive here (as the most recently used operator screen) and run as if clicked.
+let outlineT = 0;
+function scheduleOutline() { clearTimeout(outlineT); outlineT = setTimeout(sendOutline, 250); }
+function sendOutline() {
+  if (!S.ws || S.ws.readyState !== 1) return;
+  const cur = currentRef(); const g = cur && cur.group;
+  const short = S.svc && S.svc.groups.reduce((n, x) => n + x.slides.length, 0) > 400 ? 40 : 90;
+  const o = S.svc ? {
+    service: S.svc.title,
+    groups: S.svc.groups.map((x) => ({ id: x.id, title: x.title || GROUP_TYPES[x.type].label, type: x.type, color: GROUP_TYPES[x.type].color,
+      slides: x.slides.map((sl) => ({ id: sl.id, label: sl.label || '', text: (sl.text || '').replace(/\s+/g, ' ').slice(0, short), media: sl.media ? sl.media.type : null, color: x.type === 'song' ? kindColor(sl.kind) : null })) })),
+    live: { groupId: S.live.groupId, slideId: S.live.slideId, mode: S.live.mode }, frozen: S.frozen,
+    music: { on: !!S.music, name: (S.music && S.music.name) || (g && g.music && g.music.name) || '', has: !!(g && g.music) || !!S.music }, mix: S.mix,
+    video: !!(cur && cur.slide.media && cur.slide.media.type === 'video' && S.live.mode === 'slide'), videoPaused: S.videoPaused,
+    countdown: S.cd ? fmtCountdown(S.cd.target - Date.now()) : '',
+  } : { service: '', groups: [], live: {}, frozen: false, music: {}, mix: S.mix };
+  S.ws.send(JSON.stringify({ type: 'outline', outline: o }));
+}
+setInterval(() => { if (S.cd) sendOutline(); }, 5000);
+window.addEventListener('focus', scheduleOutline);
+function runRemote(m) {
+  if (!S.svc && m.action !== 'music') return;
+  switch (m.action) {
+    case 'next': step(1); break; case 'prev': step(-1); break;
+    case 'blank': toggleMode('blank'); break; case 'logo': toggleMode('logo'); break;
+    case 'freeze': toggleFreeze(); break; case 'back': undoLive(); break;
+    case 'welcome': goWelcome(); break; case 'music': toggleMusic(); break;
+    case 'play': S.videoPaused = false; sendCmd('play'); updateAudioUi(); break;
+    case 'pause': S.videoPaused = true; sendCmd('pause'); updateAudioUi(); break;
+    case 'restart': S.videoPaused = false; sendCmd('restart'); updateAudioUi(); break;
+    case 'goto': { const g = groupById(m.groupId); if (g && g.slides.some((x) => x.id === m.slideId)) { S.live.mode = 'slide'; goLive(g.id, m.slideId); if (S.view === 'item') { S.itemId = g.id; renderSide(); renderCenter(); refreshLive(); } } break; }
+    case 'mixMusic': setMix('music', m.value * 100); break;
+    case 'mixVideo': setMix('video', m.value * 100); break;
+  }
+  scheduleOutline();
+}
+async function showRemote() {
+  let info; try { info = await api('/remote'); } catch (e) { return toast(e.offline ? 'The remote needs a connection.' : e.message); }
+  const wrap = h('div', { class: 'remote' });
+  const count = () => (info.connected ? `${info.connected} phone${info.connected > 1 ? 's' : ''} connected` : 'No phone connected yet');
+  const draw = () => {
+    const url = `${location.origin}/remote/${info.token}`;
+    const qr = h('div', { class: 'qr' }); qr.innerHTML = qrSvg(url, 200);
+    wrap.replaceChildren(qr, h('div', { class: 'rtext' },
+      h('b', { text: 'Scan with your phone’s camera' }), h('div', { class: 'sub', text: 'Opens a remote control with Next / Previous, Blank, Logo, Freeze, a slide list and music controls.' }),
+      h('input', { type: 'text', readOnly: true, value: url, onfocus: (e) => e.target.select() }),
+      h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' },
+        h('button', { class: 'btn small primary', text: 'Copy link', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(url); toast('Link copied'); } }),
+        h('button', { class: 'btn small', text: 'New link…', onclick: async () => { if (await confirmBox('Make a new private link? Phones using the old link are disconnected.', 'New link')) { info = await api('/remote/regenerate', { method: 'POST' }); draw(); } } })),
+      h('div', { class: 'sub', id: 'rconn', text: count() }),
+      h('div', { class: 'sub', text: 'Keep this app open on the computer — the phone drives this screen. Anyone with the link can control the slides, so keep it private. The phone needs an internet connection.' })));
+  };
+  draw();
+  const poll = setInterval(async () => { try { info = { ...info, ...(await api('/remote')) }; const e = document.getElementById('rconn'); if (e) e.textContent = count(); } catch { /* offline */ } }, 3000);
+  await modal('Phone remote', wrap, [{ label: 'Done', cls: 'primary', value: null }]); clearInterval(poll);
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

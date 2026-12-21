@@ -225,6 +225,22 @@ function createApp(db, opts = {}) {
     log(req.user.id, 'backup.download', '');
     res.json(out);
   });
+  // ---- phone remote: a private link that lets a phone drive the operator's screen ----
+  const remoteToken = () => {
+    let t = db.prepare('SELECT remote_token FROM church WHERE id = 1').get().remote_token;
+    if (!t) { t = require('node:crypto').randomBytes(18).toString('hex'); db.prepare('UPDATE church SET remote_token = ? WHERE id = 1').run(t); }
+    return t;
+  };
+  app.get('/api/remote', requireUser, (req, res) => {
+    const live = (bus.liveStats && bus.liveStats()) || { remotes: 0, operators: 0 };
+    res.json({ token: remoteToken(), connected: live.remotes || 0 });
+  });
+  app.post('/api/remote/regenerate', requireUser, (req, res) => {
+    const old = remoteToken(); const t = require('node:crypto').randomBytes(18).toString('hex');
+    db.prepare('UPDATE church SET remote_token = ? WHERE id = 1').run(t);
+    bus.emit('revoke', old); log(req.user.id, 'remote.regenerate', '');
+    res.json({ token: t, connected: 0 });
+  });
   app.get('/api/output-presets', requireUser, (req, res) => res.json(outputs.PRESETS));
   // Public: the secret link (token) is the credential, same as the output page itself.
   app.get('/api/output-config/:token', (req, res) => {
@@ -550,6 +566,7 @@ function createApp(db, opts = {}) {
   // ---- static pages ----
   const pub = path.join(__dirname, '..', 'public');
   app.get('/output/:token', (req, res) => res.sendFile(path.join(pub, 'output.html')));
+  app.get('/remote/:token', (req, res) => { res.setHeader('Cache-Control', 'no-store'); res.setHeader('Referrer-Policy', 'no-referrer'); res.sendFile(path.join(pub, 'remote.html')); });
   app.use(express.static(pub, { maxAge: 0, setHeaders: (res, p) => { if (p.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache'); } }));
 
   app.use((err, req, res, next) => { // eslint-disable-line no-unused-vars
@@ -573,7 +590,11 @@ function attachLive(server, db, bus) {
     const url = new URL(req.url, 'http://x');
     if (url.pathname !== '/ws') return socket.destroy();
     let role = null;
-    if (url.searchParams.get('role') === 'output') {
+    if (url.searchParams.get('role') === 'remote') {
+      const tok = url.searchParams.get('token') || '';
+      const real = db.prepare('SELECT remote_token FROM church WHERE id = 1').get().remote_token;
+      if (real && tok.length === real.length && require('node:crypto').timingSafeEqual(Buffer.from(tok), Buffer.from(real))) role = 'remote';
+    } else if (url.searchParams.get('role') === 'output') {
       const tok = url.searchParams.get('token') || '';
       if (db.prepare('SELECT 1 FROM outputs WHERE token = ?').get(tok)) role = 'output';
     } else {
@@ -581,22 +602,46 @@ function attachLive(server, db, bus) {
       if (auth.userFromToken(db, cookies[COOKIE])) role = 'operator';
     }
     if (!role) { socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n'); return socket.destroy(); }
-    wss.handleUpgrade(req, socket, head, (ws) => { ws.role = role; ws.token = role === 'output' ? url.searchParams.get('token') : null; wss.emit('connection', ws); });
+    wss.handleUpgrade(req, socket, head, (ws) => { ws.role = role; ws.token = role !== 'operator' ? url.searchParams.get('token') : null; wss.emit('connection', ws); });
   });
 
   if (bus) {
-    bus.liveStats = () => { const outputs = {}; let operators = 0; for (const c of clients) { if (c.readyState !== 1) continue; if (c.role === 'output') outputs[c.token] = (outputs[c.token] || 0) + 1; else operators++; } return { outputs, operators }; };
+    bus.liveStats = () => { const outputs = {}; let operators = 0, remotes = 0; for (const c of clients) { if (c.readyState !== 1) continue; if (c.role === 'output') outputs[c.token] = (outputs[c.token] || 0) + 1; else if (c.role === 'remote') remotes++; else operators++; } return { outputs, operators, remotes }; };
     bus.on('config', (tok) => { for (const c of clients) if (c.token === tok && c.readyState === 1) c.send(JSON.stringify({ type: 'config' })); });
     bus.on('revoke', (tok) => { for (const c of clients) if (c.token === tok) c.close(4001, 'revoked'); });
+    bus.on('revoke', () => presence());
   }
+  // The phone remote drives whichever operator screen was used most recently, so only one computer reacts.
+  const RC = new Set(['next', 'prev', 'blank', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
+  const operators = () => [...clients].filter((c) => c.role === 'operator' && c.readyState === 1);
+  const activeOp = () => { const ops = operators().sort((a, b) => (b.active || 0) - (a.active || 0)); return ops.find((o) => o.outline) || ops[0] || null; };
+  const toRemotes = (obj) => { const s = JSON.stringify(obj); for (const c of clients) if (c.role === 'remote' && c.readyState === 1) c.send(s); };
+  const presence = () => { const op = activeOp(); toRemotes({ type: 'presence', operators: operators().length }); if (op && op.outline) toRemotes({ type: 'outline', outline: op.outline }); };
   wss.on('connection', (ws) => {
     clients.add(ws);
+    if (ws.role === 'remote') { ws.send(JSON.stringify({ type: 'presence', operators: operators().length })); const op = activeOp(); if (op && op.outline) ws.send(JSON.stringify({ type: 'outline', outline: op.outline })); }
+    else if (ws.role === 'operator') { ws.active = Date.now(); setTimeout(presence, 50); }
     ws.isAlive = true;
     ws.on('pong', () => { ws.isAlive = true; });
     if (liveState) ws.send(JSON.stringify({ type: 'live', payload: liveState }));
     ws.on('message', (data) => {
+      if (ws.role === 'remote') {
+        let m; try { m = JSON.parse(data.toString()); } catch { return; }
+        const now = Date.now(); ws.tokens = Math.min(30, (ws.tokens ?? 30) + ((now - (ws.t0 || now)) / 1000) * 20); ws.t0 = now; // 20 commands/second, burst 30
+        if (ws.tokens < 1) return; ws.tokens -= 1;
+        if (!m || m.type !== 'rc' || !RC.has(m.action)) return;
+        const cmd = { type: 'rc', action: m.action };
+        if (m.action === 'goto') { if (typeof m.groupId !== 'string' || typeof m.slideId !== 'string' || m.groupId.length > 40 || m.slideId.length > 40) return; cmd.groupId = m.groupId; cmd.slideId = m.slideId; }
+        if (m.action === 'mixMusic' || m.action === 'mixVideo') { const v = Number(m.value); if (!Number.isFinite(v)) return; cmd.value = Math.min(1, Math.max(0, v)); }
+        const op = activeOp();
+        if (!op) return ws.send(JSON.stringify({ type: 'rcack', ok: false }));
+        op.send(JSON.stringify(cmd));
+        return;
+      }
       if (ws.role !== 'operator') return;
       let msg; try { msg = JSON.parse(data.toString()); } catch { return; }
+      ws.active = Date.now();
+      if (msg && msg.type === 'outline' && msg.outline && typeof msg.outline === 'object') { ws.outline = msg.outline; if (activeOp() === ws) toRemotes({ type: 'outline', outline: ws.outline }); return; }
       if (msg && msg.type === 'cmd' && ['play', 'pause', 'restart'].includes(msg.action)) { // operator -> outputs (video controls)
         const out = JSON.stringify({ type: 'cmd', action: msg.action });
         for (const c of clients) if (c.readyState === 1) c.send(out);
@@ -608,7 +653,7 @@ function attachLive(server, db, bus) {
         for (const c of clients) if (c.readyState === 1) c.send(out);
       }
     });
-    ws.on('close', () => clients.delete(ws));
+    ws.on('close', () => { clients.delete(ws); if (ws.role === 'operator') presence(); });
   });
 
   const ping = setInterval(() => {

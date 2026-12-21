@@ -294,3 +294,8 @@ dialog.searchdlg{width:min(620px,92vw);margin:12vh auto auto;padding:12px;border
 .ldot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mute);margin-right:6px}
 .ldot.on{background:#30d158}
 .oitem.sel .ldot{box-shadow:0 0 0 1.5px rgba(255,255,255,.7)}
+
+/* ---- phone remote ---- */
+.remote{display:flex;gap:20px;align-items:flex-start;width:min(640px,90vw);flex-wrap:wrap}
+.remote .qr{background:#fff;border-radius:12px;padding:6px;line-height:0;flex:none}
+.remote .rtext{flex:1;min-width:220px;display:flex;flex-direction:column;gap:10px}

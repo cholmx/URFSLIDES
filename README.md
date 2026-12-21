@@ -67,6 +67,14 @@ slides and announcements, with a live operator view and a separate projector out
 - **Backups you can keep**: download one service as a file, import it again, or (admin) download everything as JSON. Media files stay in the media library folder on the server.
 - Existing safety: edits are saved on the device first and sync when the connection returns; outputs keep running from their last slide, and same-computer outputs need no internet.
 
+## Added in phase 7: phone remote
+
+- **Remote button** shows a QR code and a private link. Scan it with a phone camera: big **Next / Previous**, Blank, Logo, Freeze, Back, Welcome, a tappable **slide list** (current slide highlighted), and music / video volume and playback. Swipe the slide card to go forward or back.
+- The phone drives the **operator screen that was used most recently**, so only one computer reacts even if several are open. Keep the app open on that computer. The remote shows when no computer is open.
+- "New link" instantly disconnects every phone on the old link. Commands are validated and rate-limited; a phone cannot change content, only move through it.
+- The phone needs an internet connection (it talks to the server like the other screens).
+- The QR generator is built in (no external service), so the link never leaves your server.
+
 ## Run it
 Requires Node 22.5+ (uses the built-in SQLite).
 
@@ -85,4 +93,4 @@ Run it behind HTTPS in production so login cookies are marked secure.
 - `test/` API, auth, sync and lyrics-parser tests
 
 ## Not built yet
-Phone remote, NDI output, side-by-side translations, chords / lead sheets, CCLI reporting.
+NDI output, side-by-side translations, chords / lead sheets, CCLI reporting.
