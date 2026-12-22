@@ -95,7 +95,8 @@ async function auth(req, res, url, body) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return send(res, 204, undefined, { 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' });
-  let raw = ''; for await (const ch of req) raw += ch; let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { /* */ }
+  const chunks = []; for await (const ch of req) chunks.push(ch); const buf = Buffer.concat(chunks); const raw = buf.toString(); let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { /* binary or empty */ }
+  if (url.pathname.startsWith('/storage/v1/')) return storage(req, res, url, buf, body);
   if (url.pathname.startsWith('/rest/v1/')) return rest(req, res, url, body);
   if (url.pathname.startsWith('/auth/v1/')) return auth(req, res, url, body);
   if (url.pathname === '/realtime/v1/api/broadcast') { for (const m of body.messages || []) fan(null, m.topic.startsWith('realtime:') ? m.topic : 'realtime:' + m.topic, { type: 'broadcast', event: m.event, payload: m.payload }); return send(res, 202, {}); }
@@ -104,6 +105,42 @@ const server = http.createServer(async (req, res) => {
   const T = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json' };
   res.writeHead(200, { 'Content-Type': T[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); fs.createReadStream(f).pipe(res);
 });
+// ---- Storage ----
+const STORE = '/tmp/claude-0/s/918633921622/scratchpad/storage'; fs.mkdirSync(STORE, { recursive: true });
+async function storage(req, res, url, buf, body) {
+  const claims = (req.headers.authorization || '').startsWith('Bearer ') ? verify(req.headers.authorization.slice(7)) : null;
+  const m = /^\/storage\/v1\/object\/(public\/)?([^/]+)(?:\/(.+))?$/.exec(url.pathname);
+  const sErr = (code, message) => send(res, code, { statusCode: String(code), error: message, message });
+  if (!m) return sErr(404, 'not found');
+  const [, pub, bucket, name] = m;
+  try {
+    const b = (await pool.query('select * from storage.buckets where id = $1', [bucket])).rows[0];
+    if (!b) return sErr(404, 'Bucket not found');
+    if (req.method === 'GET' && pub) {
+      const f = path.join(STORE, bucket, name); if (!b.public || !fs.existsSync(f)) return sErr(404, 'Object not found');
+      const st = fs.statSync(f), type = fs.readFileSync(f + '.type', 'utf8'); const rg = /bytes=(\d*)-(\d*)/.exec(req.headers.range || '');
+      const h = { 'Content-Type': type, 'Access-Control-Allow-Origin': '*', 'Accept-Ranges': 'bytes', 'Cache-Control': 'max-age=3600' };
+      if (rg) { const a = rg[1] === '' ? Math.max(0, st.size - Number(rg[2])) : Number(rg[1]); const z = rg[2] === '' ? st.size - 1 : Math.min(Number(rg[2]), st.size - 1); res.writeHead(206, { ...h, 'Content-Range': `bytes ${a}-${z}/${st.size}`, 'Content-Length': z - a + 1 }); return fs.createReadStream(f, { start: a, end: z }).pipe(res); }
+      res.writeHead(200, { ...h, 'Content-Length': st.size }); return fs.createReadStream(f).pipe(res);
+    }
+    if (!claims) return sErr(401, 'Unauthorized');
+    if (req.method === 'POST' && name) {
+      const type = (req.headers['content-type'] || '').split(';')[0];
+      if (b.allowed_mime_types && !b.allowed_mime_types.includes(type)) return sErr(415, `mime type ${type} is not supported`);
+      if (b.file_size_limit && buf.length > Number(b.file_size_limit)) return sErr(413, 'The object exceeded the maximum allowed size');
+      const f = path.join(STORE, bucket, name); const exists = fs.existsSync(f); const upsert = req.headers['x-upsert'] === 'true';
+      if (exists && !upsert) return sErr(409, 'The resource already exists');
+      await asUser(claims.sub, async (c) => { if (exists) await c.query('update storage.objects set name = name where bucket_id = $1 and name = $2', [bucket, name]); else await c.query('insert into storage.objects (bucket_id, name) values ($1, $2)', [bucket, name]); });
+      fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, buf); fs.writeFileSync(f + '.type', type);
+      return send(res, 200, { Key: bucket + '/' + name, Id: 'x' });
+    }
+    if (req.method === 'DELETE' && !name) {
+      for (const n of body.prefixes || []) { await asUser(claims.sub, (c) => c.query('delete from storage.objects where bucket_id = $1 and name = $2', [bucket, n])); fs.rmSync(path.join(STORE, bucket, n), { force: true }); fs.rmSync(path.join(STORE, bucket, n + '.type'), { force: true }); }
+      return send(res, 200, []);
+    }
+    sErr(400, 'unsupported');
+  } catch (e) { sErr(e.code === '42501' ? 403 : 400, e.message); }
+}
 // ---- Realtime (Phoenix channels, JSON protocol 1.0.0) ----
 const { WebSocketServer } = require('ws');
 const wss = new WebSocketServer({ noServer: true });

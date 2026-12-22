@@ -135,3 +135,12 @@ test('slides, music and theme backgrounds are validated', async () => {
   assert.equal(th.type, 'image'); assert.equal(th.image, img.file); assert.equal(th.dim, 85);
   assert.equal((await call('POST', '/api/themes', { name: 'Bad', type: 'image', image: 'http://evil/x.png' })).data.image, '');
 });
+
+test('shared helpers work on plain byte arrays (the browser has no Buffer)', () => {
+  const { sniff: s2 } = require('../server/sniff');
+  const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 73, 72, 68, 82]);
+  assert.equal(s2(bytes).ext, 'png'); assert.equal(s2(new Uint8Array(4)), null);
+  const { buildRules } = require('../server/fontcss');
+  const css = buildRules('Lora', [{ style: 'normal', weight: '400', range: 'U+0000-00FF', url: 'https://x/a.woff2' }], () => 'https://cdn.example/f.woff2');
+  assert.match(css, /font-family:"Lora"/); assert.match(css, /src:url\(https:\/\/cdn\.example\/f\.woff2\) format\("woff2"\)/); assert.match(css, /unicode-range:U\+0000-00FF/);
+});

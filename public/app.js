@@ -1,7 +1,7 @@
 import { qrSvg } from '/qr.mjs';
 import { parsePptx } from '/pptx.mjs';
 import { parseSongText } from '/songimport.mjs';
-import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? await (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -655,12 +655,18 @@ async function editSlide(g, s) {
 }
 
 // ---------- fonts (imported from Google Fonts, stored on our server) ----------
-function bustFonts() { return new Promise((res) => { const l = document.getElementById('fontcss'); l.onload = l.onerror = () => res(); l.href = '/fonts.css?v=' + Date.now(); }); }
+async function bustFonts() {
+  if (backend) { try { const css = await backend.fontsCss(); localStorage.setItem('wp_fontcss', css); applyFontCss(css); } catch { /* offline */ } return; }
+  return new Promise((res) => { const l = document.getElementById('fontcss'); l.onload = l.onerror = () => res(); l.href = '/fonts.css?v=' + Date.now(); });
+}
 async function loadFamily(family) { try { await Promise.race([document.fonts.load(`600 40px "${family}"`), new Promise((r) => setTimeout(r, 4000))]); } catch { /* ignore */ } }
 // Pre-download every imported font file so the service works offline (the service worker keeps them).
 async function warmFonts() {
   if (!S.online) return;
-  try { const css = await (await fetch('/fonts.css')).text(); for (const m of css.matchAll(/url\((\/fonts\/[a-f0-9]+\.woff2)\)/g)) fetch(m[1]).catch(() => {}); } catch { /* offline */ }
+  try {
+    if (backend) { const css = localStorage.getItem('wp_fontcss') || ''; applyFontCss(css); await bustFonts(); for (const m of (localStorage.getItem('wp_fontcss') || '').matchAll(/url\((https?:[^)]+\.woff2)\)/g)) fetch(m[1]).catch(() => {}); return; }
+    const css = await (await fetch('/fonts.css')).text(); for (const m of css.matchAll(/url\((\/fonts\/[a-f0-9]+\.woff2)\)/g)) fetch(m[1]).catch(() => {});
+  } catch { /* offline */ }
 }
 document.fonts && document.fonts.addEventListener('loadingdone', () => { if (S.user) { fitAll(); fitPreviews(); refreshLive(); } });
 
@@ -1068,7 +1074,6 @@ function showAccount() {
 }
 
 // ================= Phase 3: scripture, media, music =================
-const mediaUrl = (f) => '/media/' + f;
 const fmtSize = (n) => (n > 1e8 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e5 ? (n / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1e3)) + ' KB');
 
 function mediaThumb(m, { bare } = {}) {
@@ -1081,6 +1086,7 @@ function mediaThumb(m, { bare } = {}) {
 
 // ---- upload with progress ----
 function uploadFile(file, onProgress) {
+  if (backend) return backend.uploadMedia(file, onProgress);
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
     x.open('POST', '/api/media?name=' + encodeURIComponent(file.name));
@@ -1252,8 +1258,8 @@ async function prepareService() {
   try {
     const c = await caches.open('wp-media'); let done = 0; S.prep = { total: files.size, done: 0, fail: 0 }; renderPrep();
     for (const f of files) {
-      const key = mediaUrl(f);
-      try { if (!(await c.match(key))) { const r = await fetch(key, { credentials: 'same-origin' }); if (r.ok && r.status === 200) await c.put(key, r); else S.prep.fail++; } }
+      const key = mediaKey(f);
+      try { if (!(await c.match(key))) { const r = await fetch(mediaUrl(f), { credentials: 'same-origin' }); if (r.ok && r.status === 200) await c.put(key, r); else S.prep.fail++; } }
       catch { S.prep.fail++; }
       S.prep.done = ++done; renderPrep();
     }
@@ -1484,7 +1490,7 @@ async function runChecks() {
     const c = 'caches' in window ? await caches.open('wp-media') : null;
     for (const [f, where] of used) {
       if (S.online) { try { const r = await fetch(mediaUrl(f), { method: 'HEAD' }); if (!r.ok) { missingLib.push(where); continue; } } catch { /* */ } }
-      if (!c || !(await c.match(mediaUrl(f)))) notCached.push(where);
+      if (!c || !(await c.match(mediaKey(f)))) notCached.push(where);
     }
     if (missingLib.length) add('fail', `${missingLib.length} media file${missingLib.length > 1 ? 's' : ''} missing`, 'Deleted from the library but still used in: ' + [...new Set(missingLib)].join(', '));
     if (notCached.length) add('warn', `${notCached.length} media file${notCached.length > 1 ? 's' : ''} not saved on this device`, 'They would not play if the internet drops.', { label: 'Save now', run: async () => { await prepareService(); } });

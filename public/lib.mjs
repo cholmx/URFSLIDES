@@ -42,6 +42,18 @@ function kindFromWord(word) {
  * A first line like "Verse 1" or "[Chorus]" labels the block. A label with no
  * lines under it repeats the most recent section of that kind.
  */
+/** Where uploaded media is served from: the app's own /media/ folder, or a public Supabase Storage bucket. */
+const SB = typeof window !== 'undefined' && window.WP_SUPABASE && window.WP_SUPABASE.url ? window.WP_SUPABASE.url : '';
+export const mediaUrl = (file) => (SB ? `${SB}/storage/v1/object/public/media/${file}` : '/media/' + file);
+export const mediaKey = (file) => '/media/' + file; // the same name for the offline cache, wherever the file lives
+
+/** Imported-font stylesheet: kept in one <style> tag when the fonts come from Supabase. */
+export function applyFontCss(text) {
+  let st = document.getElementById('fontstyle');
+  if (!st) { st = document.createElement('style'); st.id = 'fontstyle'; document.head.append(st); }
+  if (st.textContent !== text) st.textContent = text;
+}
+
 export function parseLyrics(raw) {
   const blocks = String(raw || '').replace(/\r\n?/g, '\n').split(/\n\s*\n/).map((b) => b.trim()).filter(Boolean);
   const sections = [];
@@ -171,7 +183,7 @@ export function themeCss(t) {
   const font = fontCss(t.font);
   return {
     background: t.type === 'solid' || t.type === 'video' ? t.c1
-      : t.type === 'image' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image || '') ? `linear-gradient(rgba(0,0,0,${(t.dim ?? 35) / 100}),rgba(0,0,0,${(t.dim ?? 35) / 100})),url(/media/${t.image}) center/cover no-repeat ${t.c1}`
+      : t.type === 'image' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image || '') ? `linear-gradient(rgba(0,0,0,${(t.dim ?? 35) / 100}),rgba(0,0,0,${(t.dim ?? 35) / 100})),url(${mediaUrl(t.image)}) center/cover no-repeat ${t.c1}`
       : `linear-gradient(${t.angle}deg,${t.c1} 0%,${t.c2} 100%)`,
     color: t.color, fontFamily: font, fontWeight: String(t.weight),
     textTransform: t.uppercase ? 'uppercase' : 'none', textAlign: t.align,
@@ -192,7 +204,7 @@ export function backdrop(layer, t) {
   if (old) old.remove();
   const w = document.createElement('div'); w.className = 'bgwrap'; w.dataset.file = file;
   w.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
-  const v = document.createElement('video'); Object.assign(v, { src: '/media/' + file, muted: true, loop: true, autoplay: true, playsInline: true });
+  const v = document.createElement('video'); Object.assign(v, { src: mediaUrl(file), muted: true, loop: true, autoplay: true, playsInline: true });
   v.muted = true; v.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
   const d = document.createElement('div'); d.style.cssText = `position:absolute;inset:0;background:rgba(0,0,0,${dim / 100})`;
   w.append(v, d); layer.prepend(w); v.play().catch(() => {});

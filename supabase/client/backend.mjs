@@ -5,8 +5,11 @@ import clean from '../../server/clean.js';
 import merge from '../../server/merge.js';
 import theme from '../../server/theme.js';
 import outputs from '../../server/outputs.js';
+import sniffLib from '../../server/sniff.js';
+import fontcss from '../../server/fontcss.js';
 
 const { cleanGroups, cleanSections, cleanArrangement, cleanPerSlide, str } = clean;
+const { sniff, LIMITS, MIME, cleanName: cleanFileName } = sniffLib;
 
 const fail = (message, status = 400, data) => Object.assign(new Error(message), { status, data });
 const isNet = (e) => !!e && (e.status === 0 || /failed to fetch|networkerror|network request failed|load failed|fetch failed/i.test(String(e.message || e)));
@@ -16,7 +19,7 @@ const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
 const RC = new Set(['next', 'prev', 'blank', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
 
-export function createBackend({ url, anonKey, vsn }) {
+export function createBackend({ url, anonKey, vsn, fontFetch }) {
   const sb = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, ...(vsn ? { realtime: { vsn } } : {}) });
 
   // Turn a supabase-js result into data, or throw an error shaped like the server's errors.
@@ -256,6 +259,85 @@ export function createBackend({ url, anonKey, vsn }) {
   }
   const socket = (role, token) => (role === 'operator' ? operatorSocket() : role === 'output' ? outputSocket(token) : remoteSocket(token));
 
+
+  // ---- media library and fonts live in Supabase Storage (public buckets, unguessable names) ----
+  const mediaRow = (r) => ({ id: r.id, name: r.name, type: r.type, file: r.file, size: Number(r.size), addedAt: r.added_at });
+  const publicUrl = (bucket, file) => `${url}/storage/v1/object/public/${bucket}/${file}`;
+  const storageError = (status, text) => {
+    let msg = ''; try { msg = JSON.parse(text).message || ''; } catch { /* not JSON */ }
+    if (status === 413 || /exceeded the maximum|too large/i.test(msg)) return fail('That file is bigger than your Supabase storage allows. Raise the limit in Supabase → Storage → Settings, or use a smaller file.', 413);
+    if (status === 401 || status === 403) return fail('You are not allowed to upload. Sign in again.', 403);
+    return fail(msg || 'Upload failed.', 400);
+  };
+  async function uploadMedia(file, onProgress = () => {}) {
+    return guard(async () => {
+      const kind = sniff(new Uint8Array(await file.slice(0, 32).arrayBuffer()));
+      if (!kind) throw fail('Unsupported file. Use JPG, PNG, GIF, WebP, MP4, WebM, MP3, M4A, OGG, WAV or FLAC.', 415);
+      if (file.size > LIMITS[kind.type]) throw fail(`${kind.type[0].toUpperCase() + kind.type.slice(1)} files can be up to ${Math.round(LIMITS[kind.type] / 1048576)} MB.`, 413);
+      const name = hex(32) + '.' + kind.ext;
+      const { data: { session } } = await sb.auth.getSession();
+      if (!session) throw fail('Sign in first', 401);
+      if (typeof XMLHttpRequest !== 'undefined') { // a real request so the progress bar moves
+        await new Promise((resolve, reject) => {
+          const x = new XMLHttpRequest();
+          x.open('POST', `${url}/storage/v1/object/media/${name}`);
+          x.setRequestHeader('apikey', anonKey); x.setRequestHeader('Authorization', 'Bearer ' + session.access_token);
+          x.setRequestHeader('x-upsert', 'false'); x.setRequestHeader('cache-control', 'max-age=31536000'); x.setRequestHeader('Content-Type', MIME[kind.ext]);
+          x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+          x.onload = () => (x.status < 300 ? resolve() : reject(storageError(x.status, x.responseText)));
+          x.onerror = () => reject(Object.assign(new Error('offline'), { offline: true }));
+          x.send(file);
+        });
+      } else {
+        const r = await sb.storage.from('media').upload(name, await file.arrayBuffer(), { contentType: MIME[kind.ext], upsert: false });
+        if (r.error) throw storageError(Number(r.error.statusCode) || 400, JSON.stringify({ message: r.error.message }));
+      }
+      onProgress(1);
+      return mediaRow(ok(await sb.from('media').insert({ name: cleanFileName(file.name), type: kind.type, file: name, size: file.size }).select().single()));
+    });
+  }
+
+  const sha = async (buf) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', buf))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const doFetch = (...a) => (fontFetch || fetch)(...a);
+  async function importFont(requested) {
+    const family = String(requested || '').trim().replace(/\s+/g, ' ');
+    if (!fontcss.validFamily(family)) throw fail('Enter a font name exactly as it appears on fonts.google.com, for example “Montserrat”.');
+    const have = ok(await sb.from('fonts').select('id,family'));
+    if (have.some((f) => f.family.toLowerCase() === family.toLowerCase())) throw fail(`“${family}” is already imported.`, 409);
+    if (have.length >= 40) throw fail('Font limit reached. Remove one first.');
+    let css = null;
+    try {
+      for (const w of fontcss.WEIGHT_TRIES) {
+        const res = await doFetch(fontcss.cssUrl(family, w));
+        if (res.ok) { css = await res.text(); break; }
+        if (res.status !== 400) { if (res.status === 404) break; throw fail('Google Fonts returned an error. Try again in a moment.', 502); }
+      }
+    } catch (e) { if (e.status) throw e; throw fail('Could not reach Google Fonts. Check the internet connection and try again.', 502); }
+    if (!css) throw fail(`“${family}” was not found on Google Fonts. Check the spelling and capitalization.`, 404);
+    const faces = fontcss.parseFaces(css).filter((f) => fontcss.SUBSETS.has(f.subset));
+    if (!faces.length) throw fail(`No usable font files were found for “${family}”.`, 404);
+    const urls = [...new Set(faces.map((f) => f.url))];
+    if (urls.length > fontcss.MAX_FILES) throw fail('This font has too many files to import.');
+    const local = new Map();
+    try {
+      for (const u of urls) {
+        const res = await doFetch(u);
+        if (!res.ok) throw fail('A font file could not be downloaded. Try again.', 502);
+        const buf = await res.arrayBuffer();
+        if (!buf.byteLength || buf.byteLength > fontcss.MAX_FILE_BYTES) throw fail('A font file was an unexpected size.', 502);
+        if (String.fromCharCode(...new Uint8Array(buf, 0, 4)) !== 'wOF2') throw fail('A downloaded file was not a valid font.', 502);
+        const name = (await sha(buf)).slice(0, 32) + '.woff2';
+        const up = await sb.storage.from('fonts').upload(name, buf, { contentType: 'font/woff2', upsert: true, cacheControl: '31536000' });
+        if (up.error) throw fail('Could not store the font. ' + up.error.message, 400);
+        local.set(u, name);
+      }
+    } catch (e) { if (e.status) throw e; throw fail('Could not download the font files. Check the internet connection and try again.', 502); }
+    const rules = fontcss.buildRules(family, faces, (f) => publicUrl('fonts', local.get(f.url)));
+    const row = ok(await sb.from('fonts').insert({ family, css: rules, files: [...local.values()] }).select('id,family').single());
+    return { id: row.id, family: row.family };
+  }
+  const fontsCss = async () => { const t = await rpc('fonts_css'); return typeof t === 'string' ? t : ''; };
+
   // ---- routes: [method, pattern, handler(params, body, query)] ----
   const none = () => [];
   const later = () => { throw fail('This part of the app is coming in a later phase of the move to Supabase.', 501); };
@@ -429,7 +511,30 @@ export function createBackend({ url, anonKey, vsn }) {
     }],
 
     // Not moved yet: these answer "empty" so the rest of the app starts normally.
-    ['GET', '/fonts', none], ['GET', '/media', none], ['GET', '/bible/translations', none],
+    ['GET', '/bible/translations', none],
+    ['GET', '/media', async () => ok(await sb.from('media').select('*').order('id', { ascending: false })).map(mediaRow)],
+    ['PUT', '/media/:id', async ({ id }, b) => {
+      const r = ok(await sb.from('media').update({ name: cleanFileName(b.name) }).eq('id', id).select());
+      if (!r.length) throw fail('No such file', 404);
+      return mediaRow(r[0]);
+    }],
+    ['DELETE', '/media/:id', async ({ id }) => {
+      const r = ok(await sb.from('media').delete().eq('id', id).select('file'));
+      if (!r.length) throw fail('No such file', 404);
+      await sb.storage.from('media').remove(r.map((x) => x.file)).catch(() => {});
+      return { ok: true };
+    }],
+    ['GET', '/fonts', async () => ok(await sb.from('fonts').select('id,family').order('family')).sort((a, b) => a.family.localeCompare(b.family, undefined, { sensitivity: 'base' }))],
+    ['POST', '/fonts', async (_, b) => importFont(b.family)],
+    ['DELETE', '/fonts/:id', async ({ id }) => {
+      const gone = ok(await sb.from('fonts').delete().eq('id', id).select('files'));
+      if (!gone.length) throw fail('No such font', 404);
+      const still = new Set(ok(await sb.from('fonts').select('files')).flatMap((r) => r.files));
+      const drop = gone.flatMap((r) => r.files).filter((f) => !still.has(f));
+      if (drop.length) await sb.storage.from('fonts').remove(drop).catch(() => {});
+      return { ok: true };
+    }],
+
   ];
   const compiled = routes.map(([method, pat, fn]) => ({ method, re: new RegExp('^' + pat.replace(/:[a-z]+/g, '([^/]+)') + '$'), names: [...pat.matchAll(/:([a-z]+)/g)].map((m) => m[1]), fn }));
 
@@ -443,5 +548,5 @@ export function createBackend({ url, anonKey, vsn }) {
     }
     return later();
   }
-  return { api, client: sb, socket, outputConfig };
+  return { api, client: sb, socket, outputConfig, uploadMedia, fontsCss };
 }

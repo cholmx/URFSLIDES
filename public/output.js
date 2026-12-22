@@ -1,4 +1,4 @@
-import { fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown } from '/lib.mjs';
+import { fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown, mediaUrl, applyFontCss } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -14,6 +14,11 @@ const known = new Set(); let lastSync = 0;
 async function syncFonts() {
   if (Date.now() - lastSync < 10000) return; lastSync = Date.now();
   try {
+    if (backend) { // fonts live in Supabase; keep the last stylesheet so a reload with no internet still has them
+      const css = await backend.fontsCss(); localStorage.setItem('wp_fontcss', css); applyFontCss(css);
+      known.clear(); for (const m of css.matchAll(/font-family:"([^"]+)"/g)) known.add(m[1]);
+      return;
+    }
     const css = await (await fetch('/fonts.css', { cache: 'no-cache' })).text();
     known.clear(); for (const m of css.matchAll(/font-family:"([^"]+)"/g)) known.add(m[1]);
     const l = document.getElementById('fontcss');
@@ -94,7 +99,7 @@ function unlock() {
 let mix = { music: 1, video: 1 }; let duckTarget = 1, duck = 1;
 const tracks = new Set(); let current = null; window.__tracks = () => [...tracks].map((t) => ({ file: t.file, level: +t.level.toFixed(2), vol: +t.el.volume.toFixed(2), playing: !t.el.paused, fading: t.fading }));
 function startTrack(m) {
-  const el = new Audio('/media/' + m.file); el.loop = true; el.volume = 0; el.preload = 'auto';
+  const el = new Audio(mediaUrl(m.file)); el.loop = true; el.volume = 0; el.preload = 'auto';
   const t = { el, file: m.file, vol: (m.volume ?? 70) / 100, fadeIn: m.fadeIn ?? 4, fadeOut: m.fadeOut ?? 3, level: 0, fading: false, last: performance.now() };
   el.play().catch(() => { blocked.add(el); el.dataset.wantMuted = '0'; needSound(true); });
   tracks.add(t); return t;
@@ -123,11 +128,11 @@ function showMedia(layer, m) {
   const holder = layer.querySelector('.media'); holder.replaceChildren();
   let el;
   if (m.type === 'video') {
-    el = document.createElement('video'); el.src = '/media/' + m.file; el.playsInline = true; el.loop = !!m.loop; el.autoplay = true;
+    el = document.createElement('video'); el.src = mediaUrl(m.file); el.playsInline = true; el.loop = !!m.loop; el.autoplay = true;
     el.dataset.wantMuted = m.mute ? '1' : '0'; el.muted = !!m.mute || !unlocked || !cfg.audio; el.volume = Math.min(1, mix.video);
     el.play().catch(() => { blocked.add(el); needSound(true); });
     if (!m.mute && !unlocked) { blocked.add(el); needSound(true); }
-  } else { el = document.createElement('img'); el.src = '/media/' + m.file; }
+  } else { el = document.createElement('img'); el.src = mediaUrl(m.file); }
   el.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain';
   holder.append(el); holder.style.display = 'block'; layer.querySelector('.box').style.display = 'none';
   return el;
