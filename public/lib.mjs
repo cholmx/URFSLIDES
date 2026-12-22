@@ -131,30 +131,35 @@ export function flattenService(groups) {
 }
 
 /** Shrink font until the text fits its box (binary search). */
+/**
+ * Fit the text of a slide to its box. The fit is worked out on a virtual 1000px-tall copy of the box and then scaled down, so a
+ * thumbnail, the live preview, the editor and the projector all wrap and size the text identically, whatever their pixel size.
+ */
 export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) {
   const h = box.clientHeight - reserve, w = box.clientWidth;
   if (!h || !w) return 0;
+  const k = 1000 / box.clientHeight; // virtual pixels per real pixel
+  const wv = w * k, hv = h * k;
   const pct = Number(textEl.dataset.size) || 0; // theme text size: a cap, as a percent of the screen height
-  if (pct) { const screen = (box.parentElement && box.parentElement.clientHeight) || box.clientHeight / 0.84; max = Math.max(min, Math.round(screen * pct / 100)); }
-  const prevWrap = textEl.style.overflowWrap;
-  textEl.style.overflowWrap = 'normal'; // so a long word shrinks the text instead of breaking mid-word
-  const rng = document.createRange();
-  const fits = () => { // also measure the widest line itself: with a box-wide element scrollWidth never shows a word that only just fits
-    if (textEl.scrollHeight > h || textEl.scrollWidth > w) return false;
-    rng.selectNodeContents(textEl); return rng.getBoundingClientRect().width <= w - 2;
+  const screen = (box.parentElement && box.parentElement.clientHeight) || box.clientHeight / 0.84;
+  const minV = 8, maxV = pct ? Math.max(minV, screen * pct / 100 * k) : 460; // the px arguments are ignored: sizes are relative now
+  void min; void max;
+  const cs = getComputedStyle(textEl), fsz = parseFloat(cs.fontSize) || 16;
+  const m = document.createElement('div');
+  Object.assign(m.style, { position: 'fixed', left: '-99999px', top: '0', visibility: 'hidden', pointerEvents: 'none', width: wv * 0.99 + 'px', whiteSpace: cs.whiteSpace, fontFamily: cs.fontFamily, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, textTransform: cs.textTransform, textAlign: cs.textAlign, overflowWrap: 'normal', wordBreak: cs.wordBreak, boxSizing: 'border-box',
+    lineHeight: cs.lineHeight === 'normal' ? 'normal' : String(parseFloat(cs.lineHeight) / fsz), letterSpacing: cs.letterSpacing === 'normal' ? 'normal' : (parseFloat(cs.letterSpacing) * k) + 'px' }); // letter-spacing is an absolute length here, so it scales with the box, not the font
+  m.textContent = textEl.textContent;
+  document.body.appendChild(m);
+  const fits = (f) => {
+    m.style.fontSize = f + 'px';
+    return m.scrollHeight <= hv + 1 && m.scrollWidth <= wv * 0.99 + 1; // scroll sizes are whole pixels; a too-long word overflows sideways
   };
-  let lo = min, hi = Math.min(max, h);
-  textEl.style.fontSize = hi + 'px';
-  if (!fits()) {
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      textEl.style.fontSize = mid + 'px';
-      if (fits()) lo = mid; else hi = mid;
-    }
-    hi = lo; textEl.style.fontSize = lo + 'px';
-  }
-  textEl.style.overflowWrap = prevWrap; // a word still too wide at the minimum size may break
-  return hi;
+  let lo = minV, hi = Math.min(maxV, hv);
+  if (!fits(hi)) { while (hi - lo > 0.5) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; } hi = lo; }
+  m.remove();
+  const real = hi / k;
+  textEl.style.fontSize = real + 'px';
+  return real;
 }
 
 // ---------- themes ----------
@@ -241,7 +246,7 @@ export function fitSlide(box, txt, slide, opts = {}) {
   txt.dataset.size = String((slide && slide.size) || txt.dataset.base || 0); // a slide's own size wins over its theme's
   if (ref) {
     ref.textContent = (slide && slide.ref) || ''; ref.style.display = ref.textContent ? '' : 'none';
-    if (ref.textContent) ref.style.fontSize = Math.max(9, Math.round(box.clientHeight * 0.075)) + 'px';
+    if (ref.textContent) ref.style.fontSize = Math.max(4, box.clientHeight * 0.075) + 'px';
   }
   const reserve = ref && ref.textContent ? Math.ceil(ref.offsetHeight + parseFloat(getComputedStyle(ref).marginTop || 0)) : 0;
   return fitText(box, txt, { ...opts, reserve });
