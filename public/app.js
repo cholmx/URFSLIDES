@@ -197,12 +197,10 @@ function renderMain() {
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
       h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, scripture and media beside your service', onclick: toggleLib }, icon('plus'), 'Library'),
-      h('button', { class: 'btn small', title: 'Control from a phone', onclick: showRemote }, icon('phone'), 'Remote'),
-      h('button', { class: 'btn small', title: 'Pre-service checklist', onclick: showChecklist }, icon('check'), 'Checklist'),
-      h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find a slide, song or verse' }), h('kbd', { text: '/' })),
-      h('button', { class: 'btn small', title: 'Keyboard shortcuts', onclick: showKeys }, icon('keyboard')),
+      h('button', { class: 'btn small', title: 'Remote — control the slides from a phone', onclick: showRemote }, icon('phone'), h('span', { class: 'lb', text: 'Remote' })),
+      h('button', { class: 'btn small', title: 'Checklist — check everything is ready before service', onclick: showChecklist }, icon('check'), h('span', { class: 'lb', text: 'Checklist' })),
+      h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find…' }), h('kbd', { text: '/' })),
       h('button', { class: 'btn small', onclick: showDisplays }, icon('display'), 'Displays'),
-      S.user.isAdmin && h('button', { class: 'btn small', onclick: showTeam }, icon('users'), 'Team'),
       h('button', { class: 'btn small', text: S.user.name, onclick: showAccount })),
     (() => { $main = h('div', { class: 'main' }); return $main; })(),
     (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
@@ -265,12 +263,12 @@ function renderSide() {
     h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
     h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
     h('div', { class: 'livebtns' },
-      h('button', { class: 'btn', text: '◀', title: 'Previous (←)', onclick: () => step(-1) }),
-      h('button', { class: 'btn', id: 'bBlank', text: 'Blank', title: 'B', onclick: () => toggleMode('blank') }),
+      h('button', { class: 'btn pn', text: '◀  Previous', title: 'Previous slide (←)', onclick: () => step(-1) }),
+      h('button', { class: 'btn', id: 'bBlank', text: 'Blank', title: 'B — black screen', onclick: () => toggleMode('blank') }),
       h('button', { class: 'btn', id: 'bClear', text: 'Clear', title: 'C — hide the text, keep the background', onclick: () => toggleMode('clear') }),
-      h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L', onclick: () => toggleMode('logo') }),
-      h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F', onclick: toggleFreeze }),
-      h('button', { class: 'btn', text: '▶', title: 'Next (→ / Space)', onclick: () => step(1) })),
+      h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L — show the church name', onclick: () => toggleMode('logo') }),
+      h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F — keep the screen as it is while you move around', onclick: toggleFreeze }),
+      h('button', { class: 'btn pn primary', text: 'Next  ▶', title: 'Next slide (→ or Space)', onclick: () => step(1) })),
     h('div', { class: 'vctl hidden', id: 'vctl' },
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
       h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
@@ -324,6 +322,7 @@ function renderHome() {
     ) : h('div', { class: 'empty', text: 'No services yet. Create one to get started.' })].filter(Boolean));
 }
 
+const pruneBar = (el) => { el.querySelectorAll('.grp').forEach((x) => { if (!x.querySelector('button')) x.remove(); }); return el; };
 function renderItem() {
   const g = curGroup(); const t = GROUP_TYPES[g.type];
   const notes = h('textarea', { class: 'notes', placeholder: 'Operator notes (never shown on any output)…', rows: 1, value: g.notes || '', onchange: (e) => { g.notes = e.target.value; touch(); } });
@@ -335,17 +334,11 @@ function renderItem() {
     h('div', { class: 'view-head' },
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
       h('span', { class: 'sub', text: t.label }),
-      g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Update from song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) }),
-      g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'),
-      ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'),
-      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => scriptureDialog(g) }, icon('book'), 'Scripture'),
-      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => addMediaSlides(g) }, icon('image'), 'Media'),
-      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'),
-      g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides'),
-      g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'),
-      h('button', { class: 'btn small' + (g.size ? ' on' : ''), title: 'Largest text size for every slide in this item', onclick: () => sizeDialog(g) }, g.size ? `Text size: ${g.size}%` : 'Text size'),
-      h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme'),
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
+    pruneBar(h('div', { class: 'itembar' },
+    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => scriptureDialog(g) }, icon('book'), 'Scripture'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => addMediaSlides(g) }, icon('image'), 'Media'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
+    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Play' }), g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'), g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Update from song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) })),
+    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Look' }), h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme'), h('button', { class: 'btn small' + (g.size ? ' on' : ''), title: 'Largest text size for every slide in this item', onclick: () => sizeDialog(g) }, g.size ? `Text size: ${g.size}%` : 'Text size')))),
     selectionBar(g), g.slides.length > 1 && !S.sel.size && h('div', { class: 'sub', style: 'margin:-4px 0 10px', text: 'Tip: double-click a slide to edit it. Ctrl/Cmd-click (or Shift-click) several slides to give them a theme or size together.' }),
     notes, grid].filter(Boolean));
   fitAll();
@@ -733,8 +726,9 @@ async function addItemDialog() {
     S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type !== 'welcome' && type !== 'countdown') editSlide(g, g.slides[0]);
   } }, h('span', { class: 'gdot', style: `background:${GROUP_TYPES[type].color}` }), h('span', {}, h('b', { text: GROUP_TYPES[type].label }), h('div', { class: 'sub', text: intro })));
   modal('Add item', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' },
-    h('div', { class: 'choices' }, choice('sermon', 'Scripture, quotes, points'), choice('looping', 'Loops on click'), choice('announcements', 'Announcement slides'), choice('countdown', 'Big countdown in the middle'), choice('welcome', 'Welcome screen')),
-    h('div', { class: 'sub', text: 'Or add a song from your library:' }), q, pick), [{ label: 'Close', value: null }]);
+    h('div', { class: 'sub', text: 'Add a song from your library' }), q, pick,
+    h('div', { class: 'sub', style: 'margin-top:6px', text: 'Or start something new' }),
+    h('div', { class: 'choices' }, choice('sermon', 'Scripture, quotes and talking points'), choice('looping', 'Slides that rotate by themselves, like a pre-service loop'), choice('announcements', 'Event and news slides, with optional dates'), choice('countdown', 'A big timer before the service starts'), choice('welcome', 'A greeting screen to rest on'))), [{ label: 'Close', value: null }]);
 }
 
 async function editSlide(g, s) {
@@ -874,7 +868,7 @@ function renderThemes() {
     h('div', { class: 'sub', style: 'margin:-8px 0 18px', text: 'A theme controls the look of every slide. Set one as the church default, then override it for a service or a single item.' }),
     h('h3', { class: 'section', style: 'margin-top:8px', text: 'Presets' }),
     h('div', { class: 'tgrid' }, effPresets().filter((p) => !p.hidden).map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) }))),
-    S.themes.some((x) => x.base) && h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn small', text: 'Restore the original presets', onclick: restorePresets })),
+    S.themes.some((x) => x.base) ? h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn small', text: 'Restore the original presets', onclick: restorePresets })) : null,
     h('h3', { class: 'section', text: 'Your themes' }),
     customThemes().length ? h('div', { class: 'tgrid' }, customThemes().map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) })))
       : h('div', { class: 'empty', text: 'No custom themes yet. Choose New theme, or click any theme to edit or delete it.' }),
@@ -947,7 +941,7 @@ async function themeEditor(base) {
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Margin', margin), h('div')),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
       h('div', { class: 'row2' }, h('label', { class: 'chk' }, upper, ' ALL CAPS'), h('label', { class: 'chk' }, shadow, ' Text shadow')), err));
-  const buttons = [{ label: 'Close', value: null }];
+  const buttons = [{ label: 'Cancel', value: null }];
   if (isPreset) buttons.unshift({ label: 'Delete', cls: 'danger', action: async () => {
     if (!(await confirmBox(`Delete “${base.name}”? It disappears from the lists. Anything already using it keeps its look, and you can bring it back with “Restore the original presets”.`))) return false;
     try { await putOverride({ ...t, hidden: true }); } catch (e) { err.textContent = e.message; return false; }
@@ -969,7 +963,7 @@ async function themeEditor(base) {
     if (S.svc) S.svc.groups.forEach((g) => { if (g.theme === editing.id) g.theme = ''; g.slides.forEach((s) => { if (s.theme === editing.id) s.theme = ''; }); });
     return true;
   } });
-  buttons.push({ label: 'Use as church default', action: async () => {
+  buttons.push({ label: 'Save & make default', action: async () => {
     const saved = await saveTheme(); if (!saved) return false;
     try { await api('/church', { method: 'PUT', body: { defaultTheme: saved.id } }); S.church.defaultTheme = saved.id; const st = cache.get('status'); if (st) { st.church.defaultTheme = saved.id; cache.set('status', st); } } catch (e) { err.textContent = e.message; return false; }
     return saved;
@@ -1109,7 +1103,7 @@ function refreshLive() {
   const flat = S.svc ? flattenService(S.svc.groups) : []; const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id);
   document.getElementById('livepos').textContent = cur ? `${idx + 1} / ${flat.length}` : '';
   const nx = idx >= 0 ? flat[idx + 1] : null;
-  document.getElementById('nextline').replaceChildren(...(nx ? [h('b', { text: 'Next: ' }), (nx.slide.text || (nx.slide.media && (nx.slide.media.name || 'Media')) || '').split('\n')[0]] : cur ? ['End of service'] : []));
+  document.getElementById('nextline').replaceChildren(...(nx ? [h('b', { text: 'Next: ' }), (nx.slide.text || (nx.slide.media && (nx.slide.media.name || 'Media')) || '').split('\n')[0]] : cur ? ['End of service'] : S.svc ? ['Nothing on screen yet — click a slide to show it.'] : []));
   document.querySelectorAll('.slide[data-id]').forEach((el) => {
     const on = el.dataset.id === S.live.slideId && S.live.mode === 'slide';
     el.classList.toggle('live', on);
@@ -1332,7 +1326,9 @@ async function showTeam() {
 }
 function showAccount() {
   const cur = h('input', { type: 'password', placeholder: 'Current password' }), nw = h('input', { type: 'password', placeholder: 'New password (8+)' }); const err = h('div', { class: 'err' });
-  modal(S.user.name, h('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(380px,86vw)' }, h('div', { class: 'sub', text: S.user.email }), h('b', { text: 'Change password' }), cur, nw, err),
+  modal(S.user.name, h('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(380px,86vw)' }, h('div', { class: 'sub', text: S.user.email }),
+    h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, S.user.isAdmin && h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showTeam(); } }, icon('users'), 'Team & invites'), h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showKeys(); } }, icon('keyboard'), 'Keyboard shortcuts')),
+    h('b', { text: 'Change password' }), cur, nw, err),
     [{ label: 'Sign out', cls: 'danger', action: async () => { try { await api('/logout', { method: 'POST' }); } catch { /* ignore */ } cache.del('status'); location.reload(); } },
       { label: 'Close', value: null },
       { label: 'Change password', cls: 'primary', action: async () => { try { await api('/me/password', { method: 'POST', body: { current: cur.value, password: nw.value } }); toast('Password changed'); return true; } catch (e) { err.textContent = e.message; return false; } } }]);
