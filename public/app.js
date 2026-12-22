@@ -1012,7 +1012,7 @@ async function themeEditor(base) {
   const editing = base && !isPreset ? base : null;
   const t = { ...THEME_BASE, ...(base || {}) };
   if (!base) t.name = 'My theme';
-  const prev = themePreview(t, 'Amazing grace\nhow sweet the sound\nThat saved a wretch like me');
+  const prev = themePreview(t);
   const redraw = () => { const dk = /^#?[123]/.test(String(t.color || '#fff').replace('#', '')); applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), { ...textOnly(t), c1: dk ? '#f2f2f7' : '#1c1c1e', c2: dk ? '#f2f2f7' : '#1c1c1e' }, { video: true }); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
   const bind = (key, el, parse = (v) => v) => { el.addEventListener('input', () => { t[key] = parse(el.type === 'checkbox' ? el.checked : el.value); redraw(); sync(); }); return el; };
   const name = h('input', { type: 'text', value: t.name, oninput: (e) => { t.name = e.target.value; } });
@@ -1102,7 +1102,9 @@ async function themeEditor(base) {
       cache.set('themes', S.themes); return saved;
     } catch (e) { err.textContent = e.offline ? 'Themes can be saved when you are back online.' : e.message; return null; }
   }
-  const r = await modal(editing || isPreset ? 'Edit theme' : 'New theme', body, buttons);
+  const rp = modal(editing || isPreset ? 'Edit theme' : 'New theme', body, buttons);
+  requestAnimationFrame(() => { redraw(); requestAnimationFrame(redraw); }); // fit once the preview is on screen, not before
+  const r = await rp;
   if (r !== null) { renderMain(); }
 }
 const redrawAll = () => { renderSide(); renderCenter(); refreshLive(); };
