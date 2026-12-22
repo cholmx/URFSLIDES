@@ -369,7 +369,8 @@ table.list td:first-child{min-width:150px}
 .sbox{position:absolute;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;border-radius:8px;border:2px solid var(--line);background:var(--fill);color:var(--text);cursor:pointer;font:inherit;padding:4px;overflow:hidden}
 .sbox b{font-size:26px}.sbox span{font-size:12px}.sbox small{font-size:11px;color:var(--faint)}
 .sbox:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent)}.sbox.last{border-color:var(--accent)}
-@media (max-width:1500px){.topbar .lb{display:none}.topbar{gap:6px;padding:0 12px}.searchpill{min-width:96px}}
+@media (max-width:1500px){.searchpill span,.searchpill kbd{display:none}.searchpill{min-width:44px}}
+@media (max-width:1300px){.topbar .lb{display:none}.topbar{gap:6px;padding:0 12px}}
 
 input[type=file]{font:inherit;color:var(--mute);width:100%}
 input[type=file]::file-selector-button{font:inherit;font-weight:600;margin-right:12px;padding:7px 14px;border-radius:9px;border:0;background:var(--accent);color:#fff;cursor:pointer}
@@ -413,3 +414,8 @@ input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
 .msgbox input{width:100%;font-size:13px}
 .msgbox .btn.active{background:#ff9f0a;color:#000}
 .tbsize{white-space:nowrap}
+
+.lookline{font-size:12.5px;color:var(--mute);margin:-2px 0 10px}
+.linkbtn{background:none;border:0;color:var(--accent);font-size:12px;padding:4px 0;cursor:pointer;text-align:left}
+.helplist{display:flex;flex-direction:column;gap:12px;min-width:min(460px,86vw)}.helprow{display:grid;grid-template-columns:110px 1fr;gap:10px;font-size:13.5px}
+.pill.problem span:last-child{display:inline!important}

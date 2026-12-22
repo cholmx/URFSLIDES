@@ -203,7 +203,7 @@ function renderMain() {
       h('button', { class: 'btn small', title: 'Checklist — check everything is ready before service', onclick: showChecklist }, icon('check'), h('span', { class: 'lb', text: 'Checklist' })),
       h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find…' }), h('kbd', { text: '/' })),
       h('button', { class: 'btn small', onclick: showDisplays }, icon('display'), 'Displays'),
-      h('button', { class: 'btn small', text: S.user.name, onclick: showAccount })),
+      h('button', { class: 'btn small', title: 'Account and settings (appearance, team, shortcuts)', text: S.user.name + ' ▾', onclick: showAccount })),
     (() => { $main = h('div', { class: 'main' }); return $main; })(),
     (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
   root.replaceChildren(shell);
@@ -214,8 +214,8 @@ function updateStatus() {
   const p = document.getElementById('wspill'); if (!p) return;
   const dot = p.firstChild, txt = p.lastChild;
   const ok = S.online && S.wsOpen;
-  dot.className = 'dot ' + (ok ? 'ok' : S.online ? 'warn' : 'bad');
-  txt.textContent = ok ? 'Live sync on' : S.online ? 'Connecting…' : 'Offline – working from local copy';
+  dot.className = 'dot ' + (ok ? 'ok' : S.online ? 'warn' : 'bad'); p.classList.toggle('problem', !ok); p.title = ok ? 'Connected: your changes sync live to the other screens and phones' : S.online ? 'Reconnecting… your changes are safe on this computer' : 'Offline: everything keeps working and your changes are saved on this computer. They sync when the internet returns.';
+  txt.textContent = ok ? 'Connected' : S.online ? 'Reconnecting…' : 'Offline – saving on this computer';
   if ($status) $status.textContent = saveLabel();
   const fp = document.getElementById('footpill'); if (fp) { fp.firstChild.className = 'dot ' + (S.online ? 'ok' : 'bad'); fp.lastChild.textContent = S.online ? 'Online' : 'Offline'; }
 }
@@ -237,8 +237,8 @@ function renderSide() {
     svc && h('div', { class: 'svc-tools' },
       h('button', { class: 'tbtn', title: 'Change the service name or date', onclick: renameService }, icon('pencil'), 'Rename'),
       h('button', { class: 'tbtn', title: 'The look of every slide in this service', onclick: () => pickTheme(null) }, icon('palette'), 'Theme'),
-      h('button', { class: 'tbtn', title: 'Reuse this service’s order next week', onclick: saveTemplate }, icon('copy'), 'Template'),
-      h('button', { class: 'tbtn', title: 'Go back to an earlier saved version', onclick: showHistory }, h('span', { text: '↺' }), 'History'),
+      h('button', { class: 'tbtn', title: 'Reuse this service’s order next week', onclick: saveTemplate }, icon('copy'), 'Save as template'),
+      h('button', { class: 'tbtn', title: 'Go back to an earlier saved version', onclick: showHistory }, h('span', { text: '↺' }), 'Earlier versions'),
       h('span', { class: 'tsp' }),
       h('button', { class: 'icon', title: 'Undo (Ctrl+Z)', text: '↶', onclick: () => undoEdit(1) }),
       h('button', { class: 'icon', title: 'Redo (Ctrl+Shift+Z)', text: '↷', onclick: () => undoEdit(-1) }))));
@@ -259,18 +259,19 @@ function renderSide() {
       sortable(el, list, (from, to) => moveGroup(svc.groups.findIndex((x) => x.id === from), svc.groups.findIndex((x) => x.id === to)));
       list.append(el);
     });
-    list.append(h('button', { class: 'additem', onclick: addItemDialog }, icon('plus'), 'Add Item'));
+    list.append(h('button', { class: 'additem', onclick: addItemDialog }, icon('plus'), 'Add to service'));
   }
   $liveWrap = h('div', { class: 'liveboxwrap' },
     h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
-    h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
+    h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix a typo in the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
     h('div', { class: 'livebtns' },
       h('button', { class: 'btn pn', text: '◀  Previous', title: 'Previous slide (←)', onclick: () => step(-1) }),
-      h('button', { class: 'btn', id: 'bBlank', text: 'Blank', title: 'B — black screen', onclick: () => toggleMode('blank') }),
-      h('button', { class: 'btn', id: 'bClear', text: 'Clear', title: 'C — hide the text, keep the background', onclick: () => toggleMode('clear') }),
-      h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L — show the church name', onclick: () => toggleMode('logo') }),
-      h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F — keep the screen as it is while you move around', onclick: toggleFreeze }),
+      h('button', { class: 'btn', id: 'bBlank', text: 'Black', title: 'B — turn the whole screen black', onclick: () => toggleMode('blank') }),
+      h('button', { class: 'btn', id: 'bClear', text: 'Hide text', title: 'C — hide the words but keep the background or video', onclick: () => toggleMode('clear') }),
+      h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L — show your church name', onclick: () => toggleMode('logo') }),
+      h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F — keep the screen exactly as it is while you get ready for the next slide', onclick: toggleFreeze }),
       h('button', { class: 'btn pn primary', text: 'Next  ▶', title: 'Next slide (→ or Space)', onclick: () => step(1) })),
+    h('button', { class: 'linkbtn', text: 'What do these buttons do?', onclick: liveHelp }),
     h('div', { class: 'vctl hidden', id: 'vctl' },
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
       h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
@@ -336,6 +337,22 @@ function renderHome() {
 }
 
 const pruneBar = (el) => { el.querySelectorAll('.grp').forEach((x) => { if (!x.querySelector('button')) x.remove(); }); return el; };
+function liveHelp() {
+  const row = (b, t) => h('div', { class: 'helprow' }, h('b', { text: b }), h('span', { text: t }));
+  modal('What the screen buttons do', h('div', { class: 'helplist' },
+    row('Black', 'Turns the whole screen black. Use it for prayer or when nothing should show. Press again to bring the slide back.'),
+    row('Hide text', 'Hides only the words. The background picture or video stays, so the screen never looks empty.'),
+    row('Logo', 'Shows your church name. Good between parts of the service.'),
+    row('Freeze', 'Keeps the screen exactly as it is, even if you click other slides. Use it while you set up the next part. Press again to go live.'),
+    row('Message box', 'Types a note across the bottom of the screens, such as a nursery alert. Hide removes it.')), [{ label: 'Got it', cls: 'primary', value: null }]);
+}
+/** One plain sentence saying where this item's look comes from, so overlapping theme / size settings are never a mystery. */
+function lookLine(g) {
+  const t = resolveTheme(g, null); const own = g.slides.filter((s) => !s.media && (s.theme || s.size || (s.look && Object.keys(s.look).length))).length;
+  const from = g.theme ? 'set on this item' : S.svc && S.svc.theme ? 'from the service' : 'your church’s default';
+  return h('div', { class: 'lookline' }, h('span', { text: `Look: “${t.name}” theme (${from})` }), own ? h('span', { text: ` · ${own} slide${own === 1 ? '' : 's'} with ${own === 1 ? 'its' : 'their'} own look` }) : null,
+    h('span', { class: 'sub', text: ' — a slide’s own look beats the item’s, the item’s beats the service’s.' }));
+}
 function renderItem() {
   const g = curGroup(); const t = GROUP_TYPES[g.type];
   const notes = h('textarea', { class: 'notes', placeholder: 'Operator notes (never shown on any output)…', rows: 1, value: g.notes || '', onchange: (e) => { g.notes = e.target.value; touch(); } });
@@ -350,8 +367,9 @@ function renderItem() {
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     pruneBar(h('div', { class: 'itembar' },
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
-    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Play' }), g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'), g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Update from song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) })),
-    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Look' }), h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme'), h('button', { class: 'btn small' + (g.size ? ' on' : ''), title: 'Largest text size for every slide in this item', onclick: () => sizeDialog(g) }, g.size ? `Text size: ${g.size}%` : 'Text size')))),
+    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Play' }), g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'), g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Reset from library song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) })),
+    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Look' }), h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme')))),
+    lookLine(g),
     selectionBar(g), g.slides.length > 1 && !S.sel.size && h('div', { class: 'sub', style: 'margin:-4px 0 10px', text: 'Tip: double-click a slide to edit it. Ctrl/Cmd-click (or Shift-click) several slides to give them a theme or size together.' }),
     notes, grid].filter(Boolean));
   fitAll();
@@ -364,7 +382,6 @@ function selectionBar(g) {
   if (!picked.length) return null;
   return h('div', { class: 'selbar' }, h('b', { text: `${picked.length} slide${picked.length > 1 ? 's' : ''} selected` }),
     h('button', { class: 'btn small', onclick: () => pickTheme(g, picked) }, icon('palette'), 'Theme…'),
-    h('button', { class: 'btn small', onclick: () => sizeDialog(g, picked) }, 'Text size…'),
     h('button', { class: 'btn small', onclick: () => { S.sel = new Set(g.slides.map((s) => s.id)); renderCenter(); } }, 'Select all'),
     h('button', { class: 'btn small', onclick: () => { S.sel.clear(); renderCenter(); } }, 'Done'));
 }
@@ -501,7 +518,7 @@ async function songDialog(song) {
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:14px;min-width:min(600px,86vw)' },
     h('label', { class: 'f' }, 'Title', f.title),
     h('div', { style: 'display:grid;grid-template-columns:1fr 2fr 1fr;gap:10px' }, h('label', { class: 'f' }, 'CCLI #', f.ccli), h('label', { class: 'f' }, 'Copyright', f.copy), h('label', { class: 'f' }, 'Per slide', f.per)),
-    h('label', { class: 'f' }, 'Lyrics', f.lyrics),
+    h('label', { class: 'f' }, 'Lyrics', f.lyrics, h('span', { class: 'sub', text: 'Separate sections with a blank line and start each with its name (Verse 1, Chorus, Bridge). To repeat a section, just add its name again, or drag it into the arrangement below.' })),
     h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Arrangement — the order this song plays (drag to reorder, × to remove)' }), arrBox),
     h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Add a section' }), palette), err);
   const btns = [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', action: async () => {
@@ -618,7 +635,7 @@ function renderLib() {
   };
   let tm = 0; input.oninput = () => { clearTimeout(tm); tm = setTimeout(fill, S.lib.tab === 'scripture' ? 300 : 60); };
   if (tsel) tsel.onchange = () => { S.bibleAbbr = tsel.value; localStorage.setItem('wp_pref_bible', tsel.value); fill(); };
-  $lib = h('div', { class: 'lib' }, h('div', { class: 'libhead' }, h('b', { text: 'Library' }), h('button', { class: 'icon', title: 'Hide', text: '✕', onclick: toggleLib })),
+  $lib = h('div', { class: 'lib' }, h('div', { class: 'libhead' }, h('b', { text: 'Library' }), h('span', { class: 'sub', text: 'drag or click + to add' }), h('button', { class: 'icon', title: 'Hide', text: '✕', onclick: toggleLib })),
     h('div', { class: 'seg libseg' }, tabBtn('songs', 'Songs'), tabBtn('scripture', 'Bible'), tabBtn('media', 'Media')),
     h('div', { class: 'libsearch' }, input, tsel), hint, body);
   shell.append($lib); fill();
@@ -744,10 +761,10 @@ async function addItemDialog() {
     if (type === 'countdown') g.countdown = { mode: 'time', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: 'Service starts in', zero: 'welcome' };
     S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type === 'sermon') editSlide(g, null); else if (type !== 'welcome' && type !== 'countdown') editSlide(g, g.slides[0]);
   } }, h('span', { class: 'gdot', style: `background:${GROUP_TYPES[type].color}` }), h('span', {}, h('b', { text: GROUP_TYPES[type].label }), h('div', { class: 'sub', text: intro })));
-  modal('Add item', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' },
-    h('div', { class: 'sub', text: 'Add a song from your library' }), q, pick,
-    h('div', { class: 'sub', style: 'margin-top:6px', text: 'Or start something new' }),
-    h('div', { class: 'choices' }, choice('sermon', 'Scripture, quotes and talking points'), choice('looping', 'Slides that rotate by themselves, like a pre-service loop'), choice('announcements', 'Event and news slides, with optional dates'), choice('countdown', 'A big timer before the service starts'), choice('welcome', 'A greeting screen to rest on'))), [{ label: 'Close', value: null }]);
+  modal('Add to the service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' },
+    h('div', { class: 'sub', text: 'A song from your library' }), q, pick,
+    h('div', { class: 'sub', style: 'margin-top:6px', text: 'Or a new part of the service' }),
+    h('div', { class: 'choices' }, choice('sermon', 'The message: Bible verses, quotes, photos and talking points'), choice('looping', 'Slides that rotate by themselves, like a pre-service loop'), choice('announcements', 'Event and news slides, with optional dates'), choice('countdown', 'A big timer before the service starts'), choice('welcome', 'A greeting screen to rest on'))), [{ label: 'Close', value: null }]);
 }
 
 /** Step one when adding a slide to a non-song item: what kind of slide is it? */
@@ -828,7 +845,7 @@ async function editSlide(g, s) {
     bgSel.addEventListener('change', () => { const v = bgSel.value; for (const k of ['type', 'c1', 'c2', 'image', 'video']) delete look[k]; if (v === 'solid') { look.type = 'solid'; look.c1 = look.c2 = bgColor.value; } else if (v === 'image' || v === 'video') { look.type = v; } redraw(); if ((v === 'image' && !look.image) ) bgPic.click(); if (v === 'video' && !look.video) bgVid.click(); });
     const reset = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const k of Object.keys(look)) delete look[k]; sz = 0; sizeIn.value = 0; font.value = ''; bgSel.value = ''; color.value = eff().color; dim.value = eff().dim; redraw(); } }, 'Reset to theme');
     themeSel.addEventListener('change', () => { color.value = eff().color; dim.value = eff().dim; redraw(); });
-    const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, h('label', { class: 'sub tbsize', title: 'Largest the text may be, as a share of the screen height. Left at the start, the text is as big as fits.' }, 'Text size ', sizeIn, (sizeLbl = h('span', { class: 'sub', style: 'min-width:42px' }))), reset);
+    const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, reset);
     body = h('div', { class: 'sled' },
       h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use the bar below to change how it looks — only this slide changes.' })),
       bar, bgRow,
@@ -1290,7 +1307,7 @@ async function adoptLive(p) { // another operator (or this one before a reload) 
 }
 
 // ---------- outputs / team / account ----------
-const KIND_LABEL = { main: 'Main screen (projector)', stream: 'Stream / overflow overlay', stage: 'Stage monitor' };
+const KIND_LABEL = { main: 'Projector / main screen', stream: 'Livestream overlay (words over video)', stage: 'Stage monitor (current + next slide, for the band or speaker)' };
 const POS_PRESETS = { 'Lower third': { pos: 'bottom', band: 30, inset: 6, width: 88 }, 'Wide lower': { pos: 'bottom', band: 24, inset: 4, width: 96 }, 'Top banner': { pos: 'top', band: 24, inset: 5, width: 92 }, 'Upper third': { pos: 'top', band: 34, inset: 6, width: 88 }, 'Full frame': { pos: 'middle', band: 80, inset: 6, width: 88 } };
 // ---------- displays: the simple way to put the slides on a projector, a stage monitor or a stream ----------
 const DISPLAY_INFO = {
@@ -1405,7 +1422,7 @@ async function showOutputs(startId) {
       stream && h('div', { class: 'sub', text: 'In OBS or vMix add a Browser source with this link, sized to match the ratio. Anyone with the link can view the output, so keep it private.' })));
   };
   redraw(); refreshStatus(); const poll = setInterval(refreshStatus, 4000);
-  await modal('Outputs', wrap, [{ label: 'Done', cls: 'primary', value: null }]); clearInterval(poll);
+  await modal('Display settings', wrap, [{ label: 'Done', cls: 'primary', value: null }]); clearInterval(poll);
   cache.set('outputs', S.outputs);
 }
 async function showTeam() {
@@ -1425,7 +1442,7 @@ async function showTeam() {
 }
 function showAccount() {
   const cur = h('input', { type: 'password', placeholder: 'Current password' }), nw = h('input', { type: 'password', placeholder: 'New password (8+)' }); const err = h('div', { class: 'err' });
-  modal(S.user.name, h('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(380px,86vw)' }, h('div', { class: 'sub', text: S.user.email }),
+  modal('Account & settings', h('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(380px,86vw)' }, h('div', { class: 'sub', text: S.user.email }),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, S.user.isAdmin && h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showTeam(); } }, icon('users'), 'Team & invites'), h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showKeys(); } }, icon('keyboard'), 'Keyboard shortcuts')),
     h('label', { class: 'f' }, 'Appearance', h('select', { onchange: (e) => { const v = e.target.value; if (v === 'auto') { localStorage.removeItem('wp_appearance'); delete document.documentElement.dataset.theme; } else { localStorage.setItem('wp_appearance', v); document.documentElement.dataset.theme = v; } } },
       [['auto', 'Automatic (match this computer)'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, text: l, selected: (localStorage.getItem('wp_appearance') || 'auto') === v })))),
@@ -1851,7 +1868,7 @@ async function runChecks() {
     for (const o of outs) { const n = (st.outputs.find((x) => x.id === o.id) || {}).connected || 0; const backup = o.config.mirrorOf;
       if (n) add('ok', `${o.name} is connected`, `${n} screen${n > 1 ? 's' : ''} showing this output.`);
       else add(backup ? 'warn' : 'warn', `${o.name} isn’t open anywhere`, backup ? 'This is a backup output — have it open on the second computer.' : 'Open its link on the screen that should show it. Outputs opened on this computer count only when this page is online.', { label: 'Open here', run: () => window.open(`${location.origin}/output/${o.token}`, 'wp-output-' + o.id, 'popup,width=1280,height=720') }); }
-    if (!outs.some((o) => o.config.mirrorOf)) add('info', 'No backup output set up', 'Add an output that is “a backup of” the main screen, and keep it open on another computer in case the first fails.', { label: 'Outputs…', run: showOutputs });
+    if (!outs.some((o) => o.config.mirrorOf)) add('info', 'No backup output set up', 'Add a display that is “a backup of” the main screen, and keep it open on another computer in case the first fails.', { label: 'Outputs…', run: showOutputs });
   } catch { add('warn', 'Couldn’t check outputs', 'You appear to be offline.'); }
   // offline readiness
   const sw = 'serviceWorker' in navigator && navigator.serviceWorker.controller;
