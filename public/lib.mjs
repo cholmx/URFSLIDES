@@ -90,7 +90,8 @@ export function parseLyrics(raw) {
  * repeats allowed); without it sections play in written order. Sections longer than
  * maxLines are split across slides.
  */
-export function sectionsToSlides(sections, maxLines = 4, order = null) {
+/** footer = { text, where: 'first'|'last'|'both' }: a copyright / CCLI line shown under the lyrics of the first and/or last slide. */
+export function sectionsToSlides(sections, maxLines = 4, order = null, footer = null) {
   const seq = order && order.length ? order.filter((i) => sections[i]).map((i) => sections[i]) : sections;
   const slides = [];
   for (const s of seq) {
@@ -101,6 +102,10 @@ export function sectionsToSlides(sections, maxLines = 4, order = null) {
       id: uid(), kind: s.kind, text,
       label: parts.length > 1 ? `${s.label} (${i + 1}/${parts.length})` : s.label,
     }));
+  }
+  if (footer && footer.text && slides.length) {
+    if (footer.where === 'first' || footer.where === 'both') slides[0].ref = footer.text;
+    if (footer.where === 'last' || footer.where === 'both') slides[slides.length - 1].ref = footer.text;
   }
   return slides;
 }

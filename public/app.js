@@ -443,14 +443,14 @@ async function importSongsDialog() {
     }
     draw();
   };
-  const file = h('input', { type: 'file', multiple: true, accept: '.txt,.cho,.crd,.chordpro,.pro,.xml,.onsong,text/plain,application/xml,text/xml', onchange: async () => {
+  const file = h('input', { type: 'file', multiple: true, accept: '.txt,.cho,.crd,.chordpro,.pro,.pro6,.xml,.onsong,text/plain,application/xml,text/xml', onchange: async () => {
     err.textContent = '';
     for (const f of file.files) { if (f.size > 500000) { err.textContent = `“${f.name}” is too large to be a song and was skipped.`; continue; } add(f.name, await f.text()); }
     file.value = '';
   } });
   const paste = h('textarea', { rows: 6, placeholder: 'Or paste several songs here. Put a line of --- between songs, and the song title on the first line of each.' });
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(620px,86vw)' },
-    h('div', { class: 'sub', text: 'Choose many files at once: plain text, ChordPro, or OpenSong. Chords are removed. Each song is split into sections the same way as pasted lyrics.' }),
+    h('div', { class: 'sub', text: 'Choose many files at once: plain text, ChordPro, OpenSong, OpenLyrics or ProPresenter 6 (.pro6). Chords are removed. Each song is split into sections the same way as pasted lyrics.' }),
     file, paste, h('button', { class: 'btn small', type: 'button', text: 'Add pasted songs', onclick: () => { add('Pasted song', paste.value); paste.value = ''; } }), list, summary, err);
   draw();
   const r = await modal('Import songs', body, [{ label: 'Cancel', value: null }, { label: 'Import', cls: 'primary', action: async () => {
@@ -524,9 +524,15 @@ function insertGroup(g, index) {
   if (S.view !== 'item' && S.view !== 'home') S.view = 'item'; if (S.view === 'home') S.view = 'item';
   renderSide(); renderCenter(); renderFoot();
 }
+/** The copyright / CCLI line to show with a song, per this device's choice (Account → "Song credits"). */
+function songFooter(song) {
+  const where = localStorage.getItem('wp_songfooter') || 'last';
+  const text = [song.copyright, song.ccli ? 'CCLI Song # ' + song.ccli : ''].filter(Boolean).join('  ·  ');
+  return where === 'off' || !text ? null : { text, where };
+}
 function addSongToService(song, index) {
   if (!S.svc) return toast('Open a service first');
-  insertGroup({ id: uid(), type: 'song', title: song.title, songId: song.id, notes: '', slides: sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement) }, index);
+  insertGroup({ id: uid(), type: 'song', title: song.title, songId: song.id, notes: '', slides: sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song)) }, index);
   toast(`Added “${song.title}”`);
 }
 async function addScriptureToService(refText, abbr, index) {
@@ -802,10 +808,10 @@ async function editSlide(g, s) {
       h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use the bar below to change how it looks — only this slide changes.' })),
       bar, bgRow,
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label (operator only)', label)),
-      g.type !== 'song' && h('label', { class: 'f' }, 'Reference line (optional)', ref),
+      h('label', { class: 'f' }, g.type === 'song' ? 'Credit line (copyright / CCLI, optional)' : 'Reference line (optional)', ref),
       h('label', { class: 'f' }, 'Theme for this slide', themeSel));
     requestAnimationFrame(() => { redraw(); requestAnimationFrame(() => { redraw(); txt.focus(); }); });
-    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type === 'song' ? '' : ref.value.trim(), size: sz, look: { ...look } }); };
+    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: ref.value.trim(), size: sz, look: { ...look } }); };
   }
   if (['looping', 'announcements'].includes(g.type)) {
     const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
@@ -1036,7 +1042,7 @@ async function refreshFromSong(g) {
   if (!song) return toast('That song is no longer in the library');
   if (!(await confirmBox('Rebuild these slides from the library version? Any edits you made to this item’s slides will be replaced.', 'Rebuild'))) return;
   const oldIdx = g.slides.findIndex((x) => x.id === S.live.slideId);
-  g.slides = sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement); g.title = song.title;
+  g.slides = sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song)); g.title = song.title;
   if (S.live.groupId === g.id) { S.live.slideId = g.slides[Math.min(Math.max(oldIdx, 0), g.slides.length - 1)].id; publish(); }
   touch(); renderMain(); toast('Slides rebuilt from the library');
 }
@@ -1374,6 +1380,8 @@ function showAccount() {
   const cur = h('input', { type: 'password', placeholder: 'Current password' }), nw = h('input', { type: 'password', placeholder: 'New password (8+)' }); const err = h('div', { class: 'err' });
   modal(S.user.name, h('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(380px,86vw)' }, h('div', { class: 'sub', text: S.user.email }),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, S.user.isAdmin && h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showTeam(); } }, icon('users'), 'Team & invites'), h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showKeys(); } }, icon('keyboard'), 'Keyboard shortcuts')),
+    h('label', { class: 'f' }, 'Song credits on screen (copyright and CCLI number)', h('select', { onchange: (e) => { localStorage.setItem('wp_songfooter', e.target.value); toast('Saved — applies to songs you add from now on'); } },
+      [['last', 'Show on the last slide'], ['first', 'Show on the first slide'], ['both', 'Show on first and last'], ['off', 'Never show']].map(([v, l]) => h('option', { value: v, text: l, selected: (localStorage.getItem('wp_songfooter') || 'last') === v })))),
     h('b', { text: 'Change password' }), cur, nw, err),
     [{ label: 'Sign out', cls: 'danger', action: async () => { try { await api('/logout', { method: 'POST' }); } catch { /* ignore */ } cache.del('status'); location.reload(); } },
       { label: 'Close', value: null },
