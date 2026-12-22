@@ -304,26 +304,12 @@ function gettingStarted() {
     step(2, 'Connect the projector', 'Plug it in, then choose which screen shows the slides.', 'Set up displays', showDisplays, false),
     step(3, 'Build your first service', 'Pick songs, scripture and announcements in the order you’ll use them.', 'New service', newServiceDialog, false));
 }
-/** Everything about managing the open service (as opposed to running it) lives here, on the Services page. */
-function serviceOptions() {
-  const b = (ic, label, tip, fn) => h('button', { class: 'btn small', title: tip, onclick: fn }, ic, label);
-  return h('div', { class: 'card svcopts' }, h('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:wrap;gap:8px' },
-    h('div', {}, h('b', { text: S.svc.title }), h('span', { class: 'sub', text: '  ' + (S.svc.date || '') + ' · the open service' })),
-    h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
-      b(icon('pencil'), 'Rename', 'Change the service name or date', renameService),
-      b(icon('palette'), 'Theme', 'The look of every slide in this service', () => pickTheme(null)),
-      b(icon('copy'), 'Save as template', 'Reuse this service’s order next week', saveTemplate),
-      b(h('span', { text: '↺' }), 'Earlier versions', 'Go back to an earlier saved version', showHistory),
-      b(h('span', { text: '↶' }), 'Undo', 'Undo the last edit (Ctrl+Z)', () => undoEdit(1)),
-      b(h('span', { text: '↷' }), 'Redo', 'Redo (Ctrl+Shift+Z)', () => undoEdit(-1)))));
-}
 function renderHome() {
   const tile = (icon, label, fn) => h('button', { class: 'tile', onclick: fn }, h('span', { class: 'big', text: icon }), label);
   const banner = S.conflict ? conflictBanner() : null;
   $main.replaceChildren(...[
     banner,
     !S.services.length ? gettingStarted() : null,
-    S.svc ? serviceOptions() : null,
     h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
