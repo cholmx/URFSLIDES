@@ -274,7 +274,6 @@ function renderSide() {
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
       h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
     h('div', { class: 'nextline', id: 'nextline' }),
-    sizeRow(),
     msgBox(),
     h('div', { class: 'audio' },
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
@@ -1110,21 +1109,6 @@ function payload() {
     alert: S.alert ? { text: S.alert } : null,
     cd: S.cd ? { remaining: Math.max(0, S.cd.target - Date.now()), style: S.cd.style, label: S.cd.label } : null,
     ref: S.svc && cur ? { serviceId: S.svc.id, groupId: cur.group.id, slideId: cur.slide.id } : null };
-}
-/** Quick text size for whatever is live: A− / A+ change the whole item (and this slide, if it has its own size). */
-function sizeRow() {
-  const nudge = (d) => {
-    const cur = currentRef(); if (!cur) return toast('Put a slide on screen first');
-    const g = cur.group; const scr = document.getElementById('livescreen'), lt = scr && scr.querySelector('.txt'); // start from the size actually on screen, even when it is "as large as fits"
-    const shown = lt && scr.clientHeight ? (parseFloat(lt.style.fontSize) / scr.clientHeight) * 100 : 0;
-    const base = shown || cur.slide.size || g.size || resolveTheme(g, cur.slide).size || 12;
-    let v = Math.min(30, Math.max(3, Math.round((base + d) * 2) / 2)); if (d > 0 && base + d > 30) v = 0; // bigger than the biggest setting = as large as fits
-    g.size = v; if (cur.slide.size) cur.slide.size = v;
-    touch(); publish({ force: true }); refreshLive(); renderCenter(); toast(d > 0 ? 'Text bigger' : 'Text smaller');
-  };
-  return h('div', { class: 'sizerow' }, h('span', { text: 'Text size' }), h('div', { class: 'row', style: 'gap:6px' },
-    h('button', { class: 'btn small', id: 'szDown', title: 'Smaller text on the screen now', text: 'A−', onclick: () => nudge(-1.5) }),
-    h('button', { class: 'btn small', id: 'szUp', title: 'Bigger text on the screen now', text: 'A+', onclick: () => nudge(1.5) })));
 }
 /** A message across the bottom of every screen (and the top of the stage display), e.g. a nursery alert. */
 function msgBox() {
