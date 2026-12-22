@@ -195,10 +195,10 @@ function renderMain() {
   const shell = h('div', { class: 'shell' },
     (() => { $side = h('div', { class: 'side' }); return $side; })(),
     h('div', { class: 'topbar' },
-      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('scripture', 'Scripture'), tab('media', 'Media'), tab('themes', 'Themes')),
+      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('media', 'Media files'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
-      h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, scripture and media beside your service', onclick: toggleLib }, icon('plus'), 'Library'),
+      h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, Bible verses and media you can add to your service', onclick: toggleLib }, icon('plus'), 'Library'),
       h('button', { class: 'btn small', title: 'Remote — control the slides from a phone', onclick: showRemote }, icon('phone'), h('span', { class: 'lb', text: 'Remote' })),
       h('button', { class: 'btn small', title: 'Checklist — check everything is ready before service', onclick: showChecklist }, icon('check'), h('span', { class: 'lb', text: 'Checklist' })),
       h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find…' }), h('kbd', { text: '/' })),
@@ -297,7 +297,7 @@ function sortable(el, container, onMove) {
 function renderCenter() {
   if (S.view === 'songs') return renderSongs();
   if (S.view === 'themes') return renderThemes();
-  if (S.view === 'scripture') return renderScripture();
+  if (S.view === 'scripture') { S.view = 'home'; }
   if (S.view === 'media') return renderMedia();
   if (S.view === 'item' && curGroup()) return renderItem();
   S.view = 'home'; renderHome();
@@ -349,7 +349,7 @@ function renderItem() {
       h('span', { class: 'sub', text: t.label }),
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     pruneBar(h('div', { class: 'itembar' },
-    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => scriptureDialog(g) }, icon('book'), 'Scripture'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => addMediaSlides(g) }, icon('image'), 'Media'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
+    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Play' }), g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'), g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Update from song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) })),
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Look' }), h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme'), h('button', { class: 'btn small' + (g.size ? ' on' : ''), title: 'Largest text size for every slide in this item', onclick: () => sizeDialog(g) }, g.size ? `Text size: ${g.size}%` : 'Text size')))),
     selectionBar(g), g.slides.length > 1 && !S.sel.size && h('div', { class: 'sub', style: 'margin:-4px 0 10px', text: 'Tip: double-click a slide to edit it. Ctrl/Cmd-click (or Shift-click) several slides to give them a theme or size together.' }),
@@ -619,7 +619,7 @@ function renderLib() {
   let tm = 0; input.oninput = () => { clearTimeout(tm); tm = setTimeout(fill, S.lib.tab === 'scripture' ? 300 : 60); };
   if (tsel) tsel.onchange = () => { S.bibleAbbr = tsel.value; localStorage.setItem('wp_pref_bible', tsel.value); fill(); };
   $lib = h('div', { class: 'lib' }, h('div', { class: 'libhead' }, h('b', { text: 'Library' }), h('button', { class: 'icon', title: 'Hide', text: '✕', onclick: toggleLib })),
-    h('div', { class: 'seg libseg' }, tabBtn('songs', 'Songs'), tabBtn('scripture', 'Scripture'), tabBtn('media', 'Media')),
+    h('div', { class: 'seg libseg' }, tabBtn('songs', 'Songs'), tabBtn('scripture', 'Bible'), tabBtn('media', 'Media')),
     h('div', { class: 'libsearch' }, input, tsel), hint, body);
   shell.append($lib); fill();
 }
