@@ -20,7 +20,8 @@ function env(name) {
   fs.rmSync(dist, { recursive: true, force: true });
   fs.cpSync(path.join(root, 'public'), dist, { recursive: true });
   fs.writeFileSync(path.join(dist, 'fonts.css'), '/* imported fonts load from Supabase */\n');
-  fs.copyFileSync(path.join(root, 'server', 'data', 'web.json.gz'), path.join(dist, 'bible-web.bin')); // the bundled Bible, read by the browser
+  try { fs.copyFileSync(path.join(root, 'server', 'data', 'web.json.gz'), path.join(dist, 'bible-web.bin')); } // the bundled Bible, read by the browser
+  catch { console.warn('! server/data/web.json.gz is missing: Scripture lookup will not work.'); }
   const url = env('SUPABASE_URL'), anonKey = env('SUPABASE_ANON_KEY');
   if (!url || !anonKey) {
     console.warn('! SUPABASE_URL / SUPABASE_ANON_KEY not found. The site will build, but will ask for them when opened.');

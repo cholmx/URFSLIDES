@@ -5,3 +5,5 @@ data/
 *.db-shm
 .env
 dist/
+!server/data/
+!server/data/web.json.gz
