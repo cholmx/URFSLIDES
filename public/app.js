@@ -201,7 +201,7 @@ function renderMain() {
       h('button', { class: 'btn small', title: 'Pre-service checklist', onclick: showChecklist }, icon('check'), 'Checklist'),
       h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find a slide, song or verse' }), h('kbd', { text: '/' })),
       h('button', { class: 'btn small', title: 'Keyboard shortcuts', onclick: showKeys }, icon('keyboard')),
-      h('button', { class: 'btn small', onclick: showOutputs }, icon('display'), 'Output'),
+      h('button', { class: 'btn small', onclick: showDisplays }, icon('display'), 'Displays'),
       S.user.isAdmin && h('button', { class: 'btn small', onclick: showTeam }, icon('users'), 'Team'),
       h('button', { class: 'btn small', text: S.user.name, onclick: showAccount })),
     (() => { $main = h('div', { class: 'main' }); return $main; })(),
@@ -311,7 +311,7 @@ function renderHome() {
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
       tile('⇪', 'Import slides', () => importSlidesDialog(null)),
-      tile('🖥', 'Output link', showOutputs),
+      tile('🖥', 'Displays', showDisplays),
       S.user.isAdmin && tile('👥', 'Team', showTeam))),
     h('h3', { class: 'section', text: 'Services' }),
     S.services.length ? h('table', { class: 'list' },
@@ -1203,9 +1203,75 @@ async function adoptLive(p) { // another operator (or this one before a reload) 
 // ---------- outputs / team / account ----------
 const KIND_LABEL = { main: 'Main screen (projector)', stream: 'Stream / overflow overlay', stage: 'Stage monitor' };
 const POS_PRESETS = { 'Lower third': { pos: 'bottom', band: 30, inset: 6, width: 88 }, 'Wide lower': { pos: 'bottom', band: 24, inset: 4, width: 96 }, 'Top banner': { pos: 'top', band: 24, inset: 5, width: 92 }, 'Upper third': { pos: 'top', band: 34, inset: 6, width: 88 }, 'Full frame': { pos: 'middle', band: 80, inset: 6, width: 88 } };
-async function showOutputs() {
+// ---------- displays: the simple way to put the slides on a projector, a stage monitor or a stream ----------
+const DISPLAY_INFO = {
+  main: { icon: '🖥', what: 'The congregation screen — slides, pictures and video.' },
+  stage: { icon: '🎸', what: 'For the band and speaker — current text, next slide and a clock.' },
+  stream: { icon: '🎥', what: 'Text overlay for OBS, vMix or a live stream.' },
+};
+async function showDisplays() {
   try { S.outputs = await api('/outputs'); } catch { /* offline: use what we have */ }
-  let selId = S.outputs[0] && S.outputs[0].id; let live = {};
+  let live = {}, after = null; const wrap = h('div', { class: 'displays' });
+  const poll = async () => { try { const st = await api('/outputs/status'); live = Object.fromEntries(st.outputs.map((o) => [o.id, o.connected])); if (wrap.isConnected) draw(); } catch { /* offline */ } };
+  const close = (e, next) => { after = next; e.target.closest('dialog').close(); };
+  const draw = () => {
+    wrap.replaceChildren(
+      h('div', { class: 'sub', text: 'Connect the projector or TV to this computer (set it to “extend” the desktop), then press “Show on a screen”.' }),
+      ...S.outputs.map((o) => {
+        const info = DISPLAY_INFO[o.config.kind] || DISPLAY_INFO.main; const on = Number(live[o.id]) > 0;
+        const last = localStorage.getItem('wp_screen_' + o.id);
+        return h('div', { class: 'dcard' },
+          h('div', { class: 'dico', text: info.icon }),
+          h('div', { class: 'dtxt' }, h('div', { class: 'dname' }, h('b', { text: o.name }), h('span', { class: 'dpill ' + (on ? 'on' : ''), text: on ? 'Showing' : 'Not open yet' })),
+            h('div', { class: 'sub', text: o.config.mirrorOf ? 'A backup that shows exactly what the main screen shows.' : info.what }), last && !on && h('div', { class: 'sub', text: 'Last shown on: ' + last })),
+          h('div', { class: 'dbtn' },
+            h('button', { class: 'btn small primary', text: on ? 'Move to another screen' : 'Show on a screen', onclick: () => showOnScreen(o) }),
+            h('button', { class: 'btn small', text: 'Copy link', title: 'Use in OBS, vMix, or another computer, tablet or TV browser', onclick: () => { navigator.clipboard && navigator.clipboard.writeText(`${location.origin}/output/${o.token}`); toast('Link copied'); } }),
+            h('button', { class: 'btn small', text: 'Settings', onclick: (e) => close(e, o.id) })));
+      }),
+      h('div', { class: 'dadd' }, h('span', { class: 'sub', text: 'Add another display:' }),
+        h('button', { class: 'btn small', text: '🎸 Stage display for the band', onclick: () => addDisplay('Stage', { kind: 'stage' }) }),
+        h('button', { class: 'btn small', text: '🖥 Second main screen', onclick: () => addDisplay('Screen ' + (S.outputs.length + 1), { kind: 'main' }) }),
+        h('button', { class: 'btn small', text: '🎥 Stream / OBS overlay', onclick: () => addDisplay('Stream', { kind: 'stream', transparent: true }) })),
+      h('details', { class: 'dhelp' }, h('summary', { text: 'Something not working?' }),
+        h('ul', {}, ['Screen stays black: click once on the projector window — browsers need one click before going full screen or playing sound.',
+          'Projector not in the list: in Windows press Win+P, or on Mac open System Settings → Displays, and choose “Extend”. Then press “Show on a screen” again.',
+          'It asked for permission to “manage windows on all your screens”: choose Allow — that is how we find the projector.',
+          'Lost connection: the display keeps showing the last slide and reconnects by itself. It also keeps working with no internet if it is open on this computer.',
+          'Another computer, tablet or smart-TV browser: press “Copy link” and open it there. No install needed.'].map((t) => h('li', { text: t })))));
+  };
+  async function addDisplay(name, config) { try { const r = await api('/outputs', { method: 'POST', body: { name, config } }); S.outputs.push(r); cache.set('outputs', S.outputs); draw(); toast('Added — press “Show on a screen”'); } catch (e) { toast(e.message); } }
+  draw(); poll(); const t = setInterval(poll, 3000);
+  await modal('Displays', wrap, [{ label: 'Done', cls: 'primary', value: null }]); clearInterval(t);
+  cache.set('outputs', S.outputs);
+  if (after) showOutputs(after);
+}
+/** Open an output full-size on a chosen screen. Uses the browser's screen list when allowed, a plain window otherwise. */
+async function showOnScreen(o) {
+  const url = `${location.origin}/output/${o.token}`, name = 'wp-output-' + o.id;
+  const open = (b) => { const w = window.open(url, name, b ? `popup,left=${b.left},top=${b.top},width=${b.width},height=${b.height}` : 'popup,width=1280,height=720'); if (!w) toast('Your browser blocked the window — allow pop-ups for this site and try again.'); else if (b) { try { w.moveTo(b.left, b.top); w.resizeTo(b.width, b.height); } catch { /* ignore */ } } return w; };
+  if (!window.getScreenDetails) { open(null); toast('Drag the window to the projector, then click it once to go full screen.'); return; }
+  let details; try { details = await window.getScreenDetails(); } catch { open(null); toast('Allow “window management” to pick a screen — or drag the window to the projector and click it once.'); return; }
+  const screens = details.screens;
+  if (screens.length < 2) { open(null); toast('Only one screen found. Connect the projector and set it to “extend”, then try again.'); return; }
+  const label = (s, i) => (s.label || '').trim() || `Screen ${i + 1}`;
+  const minX = Math.min(...screens.map((s) => s.left)), minY = Math.min(...screens.map((s) => s.top)), maxX = Math.max(...screens.map((s) => s.left + s.width)), maxY = Math.max(...screens.map((s) => s.top + s.height));
+  const k = Math.min(420 / (maxX - minX), 200 / (maxY - minY)); const last = localStorage.getItem('wp_screen_' + o.id);
+  const pick = (s, i) => { localStorage.setItem('wp_screen_' + o.id, label(s, i)); open({ left: s.left, top: s.top, width: s.width, height: s.height }); toast(`Showing on ${label(s, i)} — click it once for full screen`); const d = document.querySelector('.spick'); if (d) d.closest('dialog').close(); };
+  const map = h('div', { class: 'smap', style: `width:${(maxX - minX) * k}px;height:${(maxY - minY) * k}px` }, screens.map((s, i) => h('button', {
+    class: 'sbox' + (s === details.currentScreen ? ' here' : '') + (label(s, i) === last ? ' last' : ''),
+    style: `left:${(s.left - minX) * k}px;top:${(s.top - minY) * k}px;width:${s.width * k - 4}px;height:${s.height * k - 4}px`, onclick: () => pick(s, i) },
+  h('b', { text: String(i + 1) }), h('span', { text: label(s, i) }), h('small', { text: `${s.width}×${s.height}${s === details.currentScreen ? ' · this computer' : ''}` }))));
+  const identify = () => screens.forEach((s, i) => {
+    const w = window.open('', 'wp-id-' + i, `popup,left=${s.left},top=${s.top},width=${s.width},height=${s.height}`); if (!w) return;
+    w.document.write(`<body style="margin:0;background:#0a84ff;color:#fff;font:700 40vmin system-ui;display:grid;place-items:center">${i + 1}</body>`); setTimeout(() => w.close(), 2500);
+  });
+  modal(`Where should “${o.name}” appear?`, h('div', { class: 'spick' }, h('div', { class: 'sub', text: 'Click the screen your audience sees.' + (last ? ' The blue outline is where it was last time.' : '') }), map,
+    h('button', { class: 'btn small', text: 'Show a number on each screen', onclick: identify })), [{ label: 'Cancel', value: null }]);
+}
+async function showOutputs(startId) {
+  try { S.outputs = await api('/outputs'); } catch { /* offline: use what we have */ }
+  let selId = startId || (S.outputs[0] && S.outputs[0].id); let live = {};
   const refreshStatus = async () => { try { const st = await api('/outputs/status'); live = Object.fromEntries(st.outputs.map((o) => [o.id, o.connected])); if (wrap.isConnected) redraw(true); } catch { /* offline */ } };
   const wrap = h('div', { class: 'outs' });
   const redraw = (keepFocus) => {
