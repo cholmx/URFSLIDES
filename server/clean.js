@@ -5,6 +5,15 @@ const MAX_GROUPS_JSON = 2 * 1024 * 1024;
 const str = (v, max = 200) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 
 const GROUP_TYPES = ['song', 'sermon', 'looping', 'announcements', 'welcome', 'countdown'];
+const LOOK_KEYS = ['type', 'video', 'image', 'dim', 'c1', 'c2', 'angle', 'color', 'font', 'weight', 'uppercase', 'align', 'valign', 'shadow', 'margin'];
+/** A slide's own look: only the theme fields it overrides, each validated like a theme's. */
+function cleanLook(l) {
+  if (!l || typeof l !== 'object') return {};
+  const full = require('./theme').cleanTheme({ ...l, name: 'x' }); const out = {};
+  for (const k of LOOK_KEYS) if (l[k] !== undefined && l[k] !== null && l[k] !== '') out[k] = full[k];
+  if (l.italic === true) out.italic = true;
+  return out;
+}
 const mediaFile = (f) => (typeof f === 'string' && FILE_RE.test(f) ? f : '');
 function cleanSlideMedia(m) {
   const file = mediaFile(m && m.file); if (!file) return null;
@@ -54,6 +63,7 @@ function cleanGroups(groups) {
       kind: str(s && s.kind, 20), label: str(s && s.label, 60), ref: str(s && s.ref, 120),
       media: cleanSlideMedia(s && s.media),
       theme: str(s && s.theme, 40), // a theme for this slide only; '' = the item's
+      look: cleanLook(s && s.look), // this slide's own look (font, colour, background…) laid over its theme
       size: Math.min(30, Math.max(0, Math.round(Number(s && s.size)) || 0)), // text size for this slide only (percent of screen height); 0 = the theme's
       from: dateStr(s && s.from), to: dateStr(s && s.to),
     })) : [],

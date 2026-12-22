@@ -187,7 +187,7 @@ export function themeCss(t) {
     background: t.type === 'solid' || t.type === 'video' ? t.c1
       : t.type === 'image' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image || '') ? `linear-gradient(rgba(0,0,0,${(t.dim ?? 35) / 100}),rgba(0,0,0,${(t.dim ?? 35) / 100})),url(${mediaUrl(t.image)}) center/cover no-repeat ${t.c1}`
       : `linear-gradient(${t.angle}deg,${t.c1} 0%,${t.c2} 100%)`,
-    color: t.color, fontFamily: font, fontWeight: String(t.weight),
+    color: t.color, fontFamily: font, fontWeight: String(t.weight), fontStyle: t.italic ? 'italic' : 'normal',
     textTransform: t.uppercase ? 'uppercase' : 'none', textAlign: t.align,
     textShadow: t.shadow ? '0 2px 10px rgba(0,0,0,.55)' : 'none',
     alignItems: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[t.valign] || 'center',
@@ -219,7 +219,7 @@ export function applyTheme(layer, box, txt, t, { background = true, video = fals
   box.style.position = 'relative'; box.style.zIndex = '1';
   layer.style.color = c.color;
   Object.assign(box.style, { width: c.boxWidth, height: c.boxHeight, display: 'flex', flexDirection: 'column', justifyContent: c.alignItems, alignItems: 'stretch' });
-  Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });
+  Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, fontStyle: c.fontStyle, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });
   txt.dataset.size = txt.dataset.base = t && t.size ? String(t.size) : '0';
   const ref = box.querySelector('.ref');
   if (ref) Object.assign(ref.style, { fontFamily: c.fontFamily, fontWeight: '500', textAlign: c.textAlign, textShadow: c.textShadow, opacity: '.82', width: '100%', marginTop: '.5em', textTransform: 'none' });

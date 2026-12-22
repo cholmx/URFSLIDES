@@ -122,7 +122,8 @@ const themeById = (id) => effPresets().find((p) => p.id === id) || customThemes(
 function resolveTheme(g, s) {
   const own = s && s.theme && themeById(s.theme); // a slide's own theme beats its item's
   const t = own || (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME;
-  return g && g.size && !own ? { ...t, size: g.size } : t; // an item's own text size beats its theme's (a slide's own beats both)
+  const base = g && g.size && !own ? { ...t, size: g.size } : t;
+  return s && s.look && Object.keys(s.look).length ? { ...base, ...s.look } : base; // an item's own text size beats its theme's (a slide's own beats both)
 }
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s.endsWith('Z') ? '' : 'Z')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
 
@@ -759,17 +760,52 @@ async function editSlide(g, s) {
     const kinds = g.type === 'song' ? Object.entries(SECTION_KINDS).map(([k, v]) => [k, v.label]) : [['', 'Plain'], ['point', 'Point'], ['scripture', 'Scripture'], ['quote', 'Quote']];
     const kind = h('select', {}, kinds.map(([k, l]) => h('option', { value: k, text: l, selected: slide.kind === k })));
     const label = h('input', { type: 'text', value: slide.label, placeholder: g.type === 'song' ? 'e.g. Verse 1' : 'Optional label (operator only)' });
-    const text = h('textarea', { rows: 7, value: slide.text, placeholder: 'Slide text' });
     const ref = h('input', { type: 'text', value: slide.ref || '', placeholder: 'Reference or attribution, e.g. John 3:16 (WEB) — shown below the text' });
     const themeSel = h('select', {}, h('option', { value: '', text: 'Same as the item' }), ...allThemes().map((t) => h('option', { value: t.id, text: t.name, selected: slide.theme === t.id })));
-    const size = h('input', { type: 'range', min: 0, max: 30, value: slide.size || 0 }), sizeLbl = h('span', { class: 'sub' });
-    const showSize = () => { sizeLbl.textContent = Number(size.value) ? size.value + '% of screen height (this slide only)' : 'Same as the theme'; };
-    size.addEventListener('input', showSize); showSize();
-    body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(480px,86vw)' },
-      h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label', label)),
-      h('label', { class: 'f' }, 'Text', text), g.type !== 'song' && h('label', { class: 'f' }, 'Reference line (optional)', ref),
-      h('label', { class: 'f' }, 'Theme for this slide', themeSel), h('label', { class: 'f' }, 'Text size (largest)', size, sizeLbl));
-    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: text.value, ref: g.type === 'song' ? '' : ref.value.trim(), size: Number(size.value) || 0 }); };
+    const look = { ...(slide.look || {}) }; let sz = slide.size || 0;
+    const eff = () => ({ ...resolveTheme(g, { theme: themeSel.value }), ...look });
+    const txt = h('div', { class: 'txt', 'data-ph': 'Click here and type…' }); txt.textContent = slide.text || '';
+    try { txt.contentEditable = 'plaintext-only'; if (txt.contentEditable !== 'plaintext-only') txt.contentEditable = 'true'; } catch { txt.contentEditable = 'true'; }
+    txt.spellcheck = true;
+    const box = h('div', { class: 'box' }, txt); const prev = h('div', { class: 'screen tprev sled-prev' }, box);
+    const getText = () => (txt.querySelector('div,br') ? txt.innerText : txt.textContent);
+    const redraw = () => { const t = eff(); applyTheme(prev, box, txt, t, { video: true }); txt.dataset.size = String(sz || t.size || 0); fitText(box, txt, { min: 6, max: 400 }); sync(); };
+    txt.addEventListener('input', () => fitText(box, txt, { min: 6, max: 400 }));
+    txt.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });
+    // toolbar
+    const set = (k, v) => { if (v === '' || v === undefined) delete look[k]; else look[k] = v; redraw(); };
+    const font = h('select', { title: 'Font' });
+    const fillFont = () => { const cur = look.font || ''; font.replaceChildren(h('option', { value: '', text: 'Font: same as theme' }), ...Object.entries(FONTS).map(([k, v]) => h('option', { value: k, text: v.label })), h('optgroup', { label: 'Google Fonts' }, ...S.fonts.map((f) => h('option', { value: 'gf:' + f.family, text: f.family }))), h('option', { value: '__import', text: 'Import from Google Fonts…' })); font.value = cur; };
+    fillFont();
+    font.addEventListener('change', async () => { if (font.value === '__import') { const f = await importFontDialog(); if (f) look.font = 'gf:' + f.family; fillFont(); await loadFamily(look.font ? look.font.slice(3) : ''); redraw(); } else { set('font', font.value); requestAnimationFrame(redraw); } });
+    const tb = (label, title, fn, on) => { const b = h('button', { type: 'button', class: 'tbb', title, onclick: () => { fn(); refreshTb(); } }, label); b._on = on; return b; };
+    const color = h('input', { type: 'color', title: 'Text colour', value: eff().color, oninput: (e) => set('color', e.target.value) });
+    const sizeIn = h('input', { type: 'range', min: 0, max: 30, value: sz, title: 'Text size', oninput: (e) => { sz = Number(e.target.value); redraw(); } });
+    const bold = tb(h('b', { text: 'B' }), 'Bold', () => set('weight', eff().weight >= 700 ? 400 : 700), () => eff().weight >= 700);
+    const ital = tb(h('i', { text: 'I' }), 'Italic', () => { if (look.italic) delete look.italic; else look.italic = true; redraw(); }, () => !!look.italic);
+    const caps = tb('AA', 'ALL CAPS', () => set('uppercase', !eff().uppercase), () => eff().uppercase);
+    const aligns = [['left', '⇤', 'Align left'], ['center', '↔', 'Centre'], ['right', '⇥', 'Align right']].map(([v, l, t]) => tb(l, t, () => set('align', v), () => eff().align === v));
+    const valigns = [['top', '⤒', 'Text at the top'], ['middle', '↕', 'Text in the middle'], ['bottom', '⤓', 'Text at the bottom']].map(([v, l, t]) => tb(l, t, () => set('valign', v), () => eff().valign === v));
+    const refreshTb = () => { for (const b of [bold, ital, caps, ...aligns, ...valigns]) b.classList.toggle('on', !!b._on()); };
+    const bgSel = h('select', { title: 'Background' }, [['', 'Background: same as theme'], ['solid', 'A colour'], ['image', 'A picture'], ['video', 'A video']].map(([v, l]) => h('option', { value: v, text: l, selected: (look.type || '') === v })));
+    const bgColor = h('input', { type: 'color', title: 'Background colour', value: look.c1 || eff().c1, oninput: (e) => { look.c1 = look.c2 = e.target.value; redraw(); } });
+    const bgPic = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { look.type = 'image'; look.image = m.file; bgPic.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.image) || {}).name || 'Choose picture…');
+    const bgVid = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); look.type = 'video'; look.video = m.file; bgVid.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.video) || {}).name || 'Choose video…');
+    const dim = h('input', { type: 'range', min: 0, max: 85, value: eff().dim, title: 'Darken the background so the text stays readable', oninput: (e) => { look.dim = Number(e.target.value); redraw(); } });
+    const bgRow = h('div', { class: 'sled-bg' }, bgSel, bgColor, bgPic, bgVid, h('label', { class: 'sub' }, 'Darken ', dim));
+    function sync() { const v = bgSel.value; bgColor.style.display = v === 'solid' ? '' : 'none'; bgPic.style.display = v === 'image' ? '' : 'none'; bgVid.style.display = v === 'video' ? '' : 'none'; dim.parentElement.style.display = v === 'image' || v === 'video' ? '' : 'none'; refreshTb(); }
+    bgSel.addEventListener('change', () => { const v = bgSel.value; for (const k of ['type', 'c1', 'c2', 'image', 'video']) delete look[k]; if (v === 'solid') { look.type = 'solid'; look.c1 = look.c2 = bgColor.value; } else if (v === 'image' || v === 'video') { look.type = v; } redraw(); if ((v === 'image' && !look.image) ) bgPic.click(); if (v === 'video' && !look.video) bgVid.click(); });
+    const reset = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const k of Object.keys(look)) delete look[k]; sz = 0; sizeIn.value = 0; font.value = ''; bgSel.value = ''; color.value = eff().color; dim.value = eff().dim; redraw(); } }, 'Reset to theme');
+    themeSel.addEventListener('change', () => { color.value = eff().color; dim.value = eff().dim; redraw(); });
+    const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, h('label', { class: 'sub tbsize' }, 'Size ', sizeIn), reset);
+    body = h('div', { class: 'sled' },
+      h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use the bar below to change how it looks — only this slide changes.' })),
+      bar, bgRow,
+      h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label (operator only)', label)),
+      g.type !== 'song' && h('label', { class: 'f' }, 'Reference line (optional)', ref),
+      h('label', { class: 'f' }, 'Theme for this slide', themeSel));
+    requestAnimationFrame(() => { redraw(); requestAnimationFrame(() => { redraw(); txt.focus(); }); });
+    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type === 'song' ? '' : ref.value.trim(), size: sz, look: { ...look } }); };
   }
   if (['looping', 'announcements'].includes(g.type)) {
     const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
