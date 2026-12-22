@@ -1351,6 +1351,7 @@ async function showOnScreen(o) {
   modal(`Where should “${o.name}” appear?`, h('div', { class: 'spick' }, h('div', { class: 'sub', text: 'Click the screen your audience sees.' + (last ? ' The blue outline is where it was last time.' : '') }), map,
     h('button', { class: 'btn small', text: 'Show a number on each screen', onclick: identify })), [{ label: 'Cancel', value: null }]);
 }
+const barCss = (hex, op) => { const v = [1, 3, 5].map((i) => parseInt((hex || '#000000').slice(i, i + 2), 16)); return op ? `rgba(${v.join(',')},${op / 100})` : 'none'; };
 async function showOutputs(startId) {
   try { S.outputs = await api('/outputs'); } catch { /* offline: use what we have */ }
   let selId = startId || (S.outputs[0] && S.outputs[0].id); let live = {};
@@ -1371,7 +1372,7 @@ async function showOutputs(startId) {
     const clear = h('input', { type: 'checkbox', checked: c.transparent, onchange: (e) => save({ transparent: e.target.checked }) });
     const audio = h('input', { type: 'checkbox', checked: c.audio, onchange: (e) => save({ audio: e.target.checked }) });
     // live preview of where the text will sit
-    const pv = h('div', { class: 'opv' + (c.transparent ? ' clear' : ''), style: `aspect-ratio:${c.ratio.replace(':', '/')}` }, h('div', { class: 'opv-band', style: `height:${c.band}%;width:${c.width}%;${c.pos === 'top' ? `top:${c.inset}%` : c.pos === 'bottom' ? `bottom:${c.inset}%` : 'top:50%;transform:translate(-50%,-50%)'};left:50%;${c.pos === 'middle' ? '' : 'transform:translateX(-50%)'}` }, h('span', { text: 'Amazing grace, how sweet the sound' })));
+    const pv = h('div', { class: 'opv' + (c.transparent ? ' clear' : ''), style: `aspect-ratio:${c.ratio.replace(':', '/')}` }, h('div', { class: 'opv-band', style: `background:${barCss(c.bg, c.bgOpacity)};border-radius:6px;height:${c.band}%;width:${c.width}%;${c.pos === 'top' ? `top:${c.inset}%` : c.pos === 'bottom' ? `bottom:${c.inset}%` : 'top:50%;transform:translate(-50%,-50%)'};left:50%;${c.pos === 'middle' ? '' : 'transform:translateX(-50%)'}` }, h('span', { text: 'Amazing grace, how sweet the sound' })));
     const slider = (label, key, lo, hi) => { const out = h('span', { class: 'sub', text: c[key] + '%' }); return h('label', { class: 'f' }, h('span', { class: 'row' }, label, out), h('input', { type: 'range', min: lo, max: hi, value: c[key], oninput: (e) => { out.textContent = e.target.value + '%'; }, onchange: (e) => save({ [key]: Number(e.target.value) }) })); };
     const posSeg = h('div', { class: 'seg2' }, ['top', 'middle', 'bottom'].map((p) => h('button', { class: 'btn small' + (c.pos === p ? ' primary' : ''), text: p[0].toUpperCase() + p.slice(1), onclick: () => save({ pos: p }) })));
     const stream = c.kind === 'stream' && !c.mirrorOf;
@@ -1382,6 +1383,9 @@ async function showOutputs(startId) {
       c.kind !== 'stage' && !c.mirrorOf && h('label', { class: 'f' }, 'When the slide changes', fade),
       c.kind !== 'stage' && h('label', { class: 'chk' }, audio, ' Plays sound (music and video) from this output'),
       c.kind === 'stage' && h('div', { class: 'sub', text: 'Shows the current slide text, the next slide and a clock. Pictures and video appear as a label.' }),
+      stream && h('div', { class: 'bgbar' }, h('b', { text: 'Bar behind the words' }),
+        h('label', { class: 'f' }, h('span', { class: 'row' }, 'Opacity', h('span', { class: 'sub', id: 'bgOpv', text: c.bgOpacity ? c.bgOpacity + '%' : 'Off' })), h('input', { type: 'range', min: 0, max: 100, value: c.bgOpacity, oninput: (e) => { document.getElementById('bgOpv').textContent = Number(e.target.value) ? e.target.value + '%' : 'Off'; const b = document.querySelector('.opv-band'); if (b) b.style.background = barCss(c.bg, Number(e.target.value)); }, onchange: (e) => save({ bgOpacity: Number(e.target.value) }) })),
+        h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Colour', h('input', { type: 'color', value: c.bg, onchange: (e) => save({ bg: e.target.value }) })), slider('Space around words', 'bgPad', 0, 8))),
       stream && h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Text position' }), h('div', { class: 'row', style: 'flex-wrap:wrap;gap:6px' }, Object.entries(POS_PRESETS).map(([l, v]) => h('button', { class: 'btn small', text: l, onclick: () => save(v) }))), pv,
         h('div', { style: 'display:flex;flex-direction:column;gap:6px;margin-top:8px' }, posSeg, slider('Text area height', 'band', 15, 100), slider('Distance from edge', 'inset', 0, 30), slider('Text area width', 'width', 40, 100))),
       !stream && c.kind !== 'stage' && h('div', { class: 'sub', text: 'Pictures and video are letterboxed (black bars) when they don\u2019t match this ratio.' }),

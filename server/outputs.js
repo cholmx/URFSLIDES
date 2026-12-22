@@ -6,7 +6,7 @@ const POS = ['top', 'middle', 'bottom'];
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 
-const DEFAULTS = { kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88 };
+const DEFAULTS = { kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, bg: '#000000', bgOpacity: 0, bgPad: 2 };
 
 function cleanConfig(c, prev = {}) {
   c = { ...DEFAULTS, ...prev, ...(c && typeof c === 'object' ? c : {}) };
@@ -19,6 +19,9 @@ function cleanConfig(c, prev = {}) {
     band: num(c.band, 15, 100, 34),   // height of the text area, % of the screen
     inset: num(c.inset, 0, 30, 6),    // gap from the top/bottom edge, %
     width: num(c.width, 40, 100, 88), // width of the text area, %
+    bg: typeof c.bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.bg) ? c.bg.toLowerCase() : '#000000', // colour of the bar behind the words (stream output)
+    bgOpacity: kind === 'stream' ? num(c.bgOpacity, 0, 100, 0) : 0, // 0 = no bar
+    bgPad: num(c.bgPad, 0, 8, 2), // space between the words and the edge of the bar, % of the screen height
     fade: [0, 250, 500, 800].includes(Number(c.fade)) ? Number(c.fade) : 250, // slide-change cross-fade in ms
     mirrorOf: Number.isInteger(Number(c.mirrorOf)) && Number(c.mirrorOf) > 0 ? Number(c.mirrorOf) : 0, // follows another output's layout (a backup screen)
     audio: c.audio === undefined ? kind === 'main' : !!c.audio, // stream/stage stay silent unless asked

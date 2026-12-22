@@ -34,7 +34,7 @@ async function ensureFont(font) {
 syncFonts();
 
 // ---------- this output's settings (kind, ratio, transparency, text position) ----------
-const DEF = { fade: 250, kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, audio: true };
+const DEF = { fade: 250, kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, audio: true, bg: '#000000', bgOpacity: 0, bgPad: 2 };
 let cfg = { ...DEF };
 try { cfg = { ...DEF, ...JSON.parse(localStorage.getItem('wp_out_cfg_' + token) || '{}') }; } catch { /* ignore */ }
 const frame = document.getElementById('frame'), mon = document.getElementById('mon');
@@ -65,6 +65,20 @@ function placeBox(layer, box) {
   Object.assign(box.style, { width: cfg.width + '%', height: cfg.band + '%', justifyContent: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[cfg.pos],
     marginTop: cfg.pos === 'top' ? H * cfg.inset / 100 + 'px' : '0', marginBottom: cfg.pos === 'bottom' ? H * cfg.inset / 100 + 'px' : '0' });
 }
+/** On a stream output with a text bar: shrink the box to the words and paint the bar (colour + opacity) behind them. */
+function hug(box) {
+  const txt = box.querySelector('.txt'), ref = box.querySelector('.ref');
+  if (cfg.kind !== 'stream' || !cfg.bgOpacity) { box.style.background = ''; box.style.boxShadow = ''; box.style.borderRadius = ''; return; }
+  const has = txt && txt.textContent.trim();
+  if (!has) { box.style.background = 'none'; box.style.boxShadow = 'none'; return; }
+  const H = frame.clientHeight, pad = H * cfg.bgPad / 100;
+  const rgb = [1, 3, 5].map((i) => parseInt(cfg.bg.slice(i, i + 2), 16)).join(',');
+  const col = `rgba(${rgb},${cfg.bgOpacity / 100})`;
+  const refH = ref && ref.style.display !== 'none' && ref.textContent ? ref.offsetHeight + parseFloat(getComputedStyle(ref).marginTop || 0) : 0;
+  box.style.height = Math.min(box.clientHeight, Math.ceil(txt.offsetHeight + refH)) + 'px';
+  Object.assign(box.style, { background: col, boxShadow: `0 0 0 ${pad}px ${col}`, borderRadius: pad + 'px' });
+}
+const fitHug = (box, txt, shown) => { fitSlide(box, txt, shown, { min: 12, max: 400 }); hug(box); };
 let cdTarget = null, cdInfo = null, cdTheme = null, cdHide = 0;
 const cdEl = document.getElementById('cd');
 function tickCd() {
@@ -188,8 +202,8 @@ async function render(p) {
     placeBox(next, box);
     const shown = slide ? slide : p.mode === 'logo' ? { text: p.church || '' } : { text: '' };
     next.classList.add('on'); // visible before measuring
-    requestAnimationFrame(() => fitSlide(box, txt, shown, { min: 12, max: 400 }));
-    fitSlide(box, txt, shown, { min: 12, max: 400 });
+    requestAnimationFrame(() => fitHug(box, txt, shown));
+    fitHug(box, txt, shown);
   }
   next.classList.add('on'); cur.classList.remove('on'); front = 1 - front;
   duckTarget = video && !video.muted && !slide.media.mute ? 0.2 : 1; // music dips while a video with sound plays
@@ -220,6 +234,6 @@ if (bc) bc.onmessage = (ev) => { const m = ev.data; if (m && m.type === 'cmd') c
 try { const saved = JSON.parse(localStorage.getItem('wp_out_last') || 'null'); if (saved) { last = null; render(saved); } } catch { /* ignore */ }
 if (!last) render({ by: 'init', n: 0, mode: 'blank', church: '', slide: null });
 
-window.addEventListener('resize', () => { sizeFrame(); placeBox(layers[front], layers[front].querySelector('.box')); const l = layers[front]; const b = l.querySelector('.box'); if (last && last.slide && !last.slide.media) fitSlide(b, l.querySelector('.txt'), last.mode === 'slide' ? last.slide : { text: '' }, { min: 12, max: 400 }); });
+window.addEventListener('resize', () => { sizeFrame(); placeBox(layers[front], layers[front].querySelector('.box')); const l = layers[front]; const b = l.querySelector('.box'); if (last && last.slide && !last.slide.media) fitHug(b, l.querySelector('.txt'), last.mode === 'slide' ? last.slide : { text: '' }); });
 if (!document.fullscreenElement) { hint.style.display = 'block'; setTimeout(() => { if (!blocked.size) hint.style.display = 'none'; }, 6000); }
 document.addEventListener('click', () => { unlock(); if (!document.fullscreenElement) document.documentElement.requestFullscreen().catch(() => {}); if (!blocked.size) hint.style.display = 'none'; });
