@@ -1,6 +1,6 @@
 'use strict';
 // Parsers that turn a Bible file into rows of [book 1..66, chapter, verse, text].
-const { findBook, BOOKS } = require('./bible');
+const { findBook, BOOKS } = require('./bible-core');
 
 const OSIS = 'Gen Exod Lev Num Deut Josh Judg Ruth 1Sam 2Sam 1Kgs 2Kgs 1Chr 2Chr Ezra Neh Esth Job Ps Prov Eccl Song Isa Jer Lam Ezek Dan Hos Joel Amos Obad Jonah Mic Nah Nah Hab Zeph Hag Zech Mal Matt Mark Luke John Acts Rom 1Cor 2Cor Gal Eph Phil Col 1Thess 2Thess 1Tim 2Tim Titus Phlm Heb Jas 1Pet 2Pet 1John 2John 3John Jude Rev'.split(' ');
 OSIS.splice(34, 1); // the duplicate "Nah" above keeps the literal short; remove it

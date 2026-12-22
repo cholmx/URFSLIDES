@@ -96,6 +96,14 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return send(res, 204, undefined, { 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' });
   const chunks = []; for await (const ch of req) chunks.push(ch); const buf = Buffer.concat(chunks); const raw = buf.toString(); let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { /* binary or empty */ }
+  if (url.pathname === '/functions/v1/google-slides') {
+    const { handle } = await import('/home/user/urfslides/supabase/functions/google-slides/handler.js');
+    const fixture = fs.readFileSync('/home/user/urfslides/test/fixtures/sample.pptx');
+    const fetchImpl = async (u) => (/\/d\/PRIVATE/.test(u) ? new Response(null, { status: 302, headers: { location: 'https://accounts.google.com/signin' } }) : /\/d\/MISSING/.test(u) ? new Response('', { status: 404 }) : new Response(fixture, { status: 200 }));
+    const hdrs = new Headers(); for (const [k, v] of Object.entries(req.headers)) hdrs.set(k, String(v));
+    const r = await handle(new Request('http://x/', { method: req.method, headers: hdrs, body: req.method === 'POST' ? raw : undefined }), { fetchImpl });
+    const out = Buffer.from(await r.arrayBuffer()); const h = {}; r.headers.forEach((v, k) => { h[k] = v; }); res.writeHead(r.status, h); return res.end(out);
+  }
   if (url.pathname.startsWith('/storage/v1/')) return storage(req, res, url, buf, body);
   if (url.pathname.startsWith('/rest/v1/')) return rest(req, res, url, body);
   if (url.pathname.startsWith('/auth/v1/')) return auth(req, res, url, body);

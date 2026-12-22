@@ -7,6 +7,8 @@ import theme from '../../server/theme.js';
 import outputs from '../../server/outputs.js';
 import sniffLib from '../../server/sniff.js';
 import fontcss from '../../server/fontcss.js';
+import bibleCore from '../../server/bible-core.js';
+import bibleImport from '../../server/bible-import.js';
 
 const { cleanGroups, cleanSections, cleanArrangement, cleanPerSlide, str } = clean;
 const { sniff, LIMITS, MIME, cleanName: cleanFileName } = sniffLib;
@@ -338,6 +340,37 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
   }
   const fontsCss = async () => { const t = await rpc('fonts_css'); return typeof t === 'string' ? t : ''; };
 
+
+  // ---- scripture: the World English Bible is a file served with the site; imported translations live in the database ----
+  const WEB_META = { id: 0, abbr: 'WEB', name: 'World English Bible', license: 'Public Domain (eBible.org). "World English Bible" is a trademark of eBible.org.', builtin: true, verses: 31098 };
+  const rowCache = new Map(); // abbr (lower case) -> Promise of rows [book, chapter, verse, text]
+  async function readWeb() {
+    const res = await fetch('/bible-web.bin');
+    if (!res.ok) throw fail('The Bible file could not be loaded.', 502);
+    let buf = new Uint8Array(await res.arrayBuffer());
+    if (buf[0] === 0x1f && buf[1] === 0x8b) { // gzip (some hosts already unpack it for us)
+      buf = new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
+    }
+    const web = JSON.parse(new TextDecoder().decode(buf));
+    const rows = [];
+    web.books.forEach((ch, bi) => ch.forEach((vs, ci) => vs.forEach((t, vi) => { if (t) rows.push([bi + 1, ci + 1, vi + 1, t]); })));
+    return rows;
+  }
+  const importedMeta = (r) => ({ id: r.id, abbr: r.abbr, name: r.name, license: r.license, builtin: false, verses: r.verses });
+  const importedList = async () => ok(await sb.from('bible_imports').select('id,abbr,name,license,verses').order('abbr'));
+  async function rowsFor(abbr) {
+    const key = String(abbr || 'WEB').toLowerCase();
+    if (!rowCache.has(key)) {
+      const p = key === 'web' ? readWeb() : (async () => {
+        const r = ok(await sb.from('bible_imports').select('data').ilike('abbr', key.replace(/[\\%_]/g, '\\$&')).maybeSingle());
+        if (!r) throw fail('Unknown translation', 404);
+        return r.data;
+      })();
+      rowCache.set(key, p); p.catch(() => rowCache.delete(key));
+    }
+    return rowCache.get(key);
+  }
+
   // ---- routes: [method, pattern, handler(params, body, query)] ----
   const none = () => [];
   const later = () => { throw fail('This part of the app is coming in a later phase of the move to Supabase.', 501); };
@@ -511,7 +544,48 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
     }],
 
     // Not moved yet: these answer "empty" so the rest of the app starts normally.
-    ['GET', '/bible/translations', none],
+
+    ['GET', '/bible/translations', async () => [WEB_META, ...(await importedList()).map(importedMeta)]],
+    ['GET', '/bible/books', () => bibleCore.BOOKS.map((b, i) => ({ n: i + 1, name: b[0] }))],
+    ['GET', '/bible/passage', async (_, __, q) => {
+      const rows = await rowsFor(q.get('t'));
+      const ref = bibleCore.parseReference(q.get('ref'));
+      if (!ref) throw fail('I couldn’t read that reference. Try something like “John 3:16-18” or “Psalm 23”.');
+      const verses = bibleCore.passageFrom(rows, ref);
+      if (!verses.length) throw fail(`Nothing found for that reference in ${String(q.get('t') || 'WEB').toUpperCase()}.`, 404);
+      return { translation: q.get('t') || 'WEB', book: { n: ref.book, name: bibleCore.bookName(ref.book) }, verses, ends: bibleCore.chapterEnds(rows, ref.book, verses) };
+    }],
+    ['GET', '/bible/search', async (_, __, q) => bibleCore.searchRows(await rowsFor(q.get('t')), q.get('q'))],
+    ['POST', '/bible/import', async (_, b) => {
+      const abbr = str(b.abbr, 12), name = str(b.name, 80), license = str(b.license, 300);
+      if (!/^[A-Za-z0-9]{2,12}$/.test(abbr)) throw fail('Use a short abbreviation of letters and numbers, like “NKJV” or “MyBible”.');
+      if (!name) throw fail('Give the translation a name.');
+      if (license.length < 3) throw fail('Add a license note (for example “Public Domain” or “Licensed through our church”). You are responsible for having the right to use what you import.');
+      if (abbr.toLowerCase() === 'web' || (await importedList()).some((t) => t.abbr.toLowerCase() === abbr.toLowerCase())) throw fail(`A translation called “${abbr}” already exists.`, 409);
+      if (typeof b.content !== 'string' || !b.content.trim()) throw fail('No file content received.');
+      let parsed;
+      try { parsed = bibleImport.parseBible(b.content, str(b.filename, 200)); } catch { throw fail('That file could not be read. Check that it is a Bible in text, CSV, JSON, Zefania or OSIS format.'); }
+      if (parsed.rows.length < 100) throw fail(`Only ${parsed.rows.length} verses could be read (format detected: ${parsed.format}). See the supported formats and try again.`);
+      const row = ok(await sb.from('bible_imports').insert({ abbr, name, license, verses: parsed.rows.length, data: parsed.rows }).select('id').single());
+      return { id: row.id, abbr, verses: parsed.rows.length, format: parsed.format };
+    }],
+    ['DELETE', '/bible/translations/:id', async ({ id }) => {
+      if (Number(id) === 0) throw fail('The built-in translation cannot be removed.');
+      const gone = ok(await sb.from('bible_imports').delete().eq('id', id).select('abbr'));
+      if (!gone.length) throw fail('No such translation', 404);
+      rowCache.delete(gone[0].abbr.toLowerCase());
+      return { ok: true };
+    }],
+    ['POST', '/import/google-slides', async (_, b) => {
+      const { data, error, response } = await sb.functions.invoke('google-slides', { body: { url: String(b.url || '') } });
+      if (error) {
+        if (isNet(error)) throw Object.assign(new Error('offline'), { offline: true });
+        let msg = ''; try { msg = (await (error.context || response).json()).error; } catch { /* not JSON */ }
+        const st = (error.context && error.context.status) || 502;
+        throw fail(msg || (st === 404 ? 'The Google Slides importer is not installed yet. Deploy the google-slides function in Supabase.' : 'Couldn’t get that deck.'), st);
+      }
+      return data;
+    }],
     ['GET', '/media', async () => ok(await sb.from('media').select('*').order('id', { ascending: false })).map(mediaRow)],
     ['PUT', '/media/:id', async ({ id }, b) => {
       const r = ok(await sb.from('media').update({ name: cleanFileName(b.name) }).eq('id', id).select());
@@ -539,14 +613,14 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
   const compiled = routes.map(([method, pat, fn]) => ({ method, re: new RegExp('^' + pat.replace(/:[a-z]+/g, '([^/]+)') + '$'), names: [...pat.matchAll(/:([a-z]+)/g)].map((m) => m[1]), fn }));
 
   async function api(path, { method = 'GET', body } = {}) {
-    const clean = path.split('?')[0];
+    const [clean, qs] = path.split('?'); const query = new URLSearchParams(qs || '');
     for (const r of compiled) {
       if (r.method !== method) continue;
       const m = r.re.exec(clean); if (!m) continue;
       const params = Object.fromEntries(r.names.map((n, i) => [n, m[i + 1]]));
-      return guard(() => r.fn(params, body || {}));
+      return guard(() => r.fn(params, body || {}, query));
     }
     return later();
   }
-  return { api, client: sb, socket, outputConfig, uploadMedia, fontsCss };
+  return { api, client: sb, socket, outputConfig, uploadMedia, fontsCss, googleSlides: async (u) => { const d = await api('/import/google-slides', { method: 'POST', body: { url: u } }); return d.arrayBuffer ? d.arrayBuffer() : d; } };
 }

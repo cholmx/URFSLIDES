@@ -114,14 +114,18 @@ The app now has a second backend. With a Supabase project connected it runs as a
 
 **Set up**
 1. In Bolt, connect the project to Supabase (Bolt Database). Bolt provides `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-2. Run the migrations in `supabase/migrations/`, in order (`…foundation.sql`, `…outputs.sql`, then `…media_fonts.sql`).
+2. Run the migrations in `supabase/migrations/`, in order (`…foundation.sql`, `…outputs.sql`, `…media_fonts.sql`, then `…bible_imports.sql`).
 3. In Supabase → Authentication, turn **off** "Confirm email" (otherwise new people must click an email link before they can sign in).
 4. Publish. Bolt runs `npm run build`, which writes the site to `dist/`.
 5. Open the site. The first person to sign up becomes the administrator. After that, only invited emails can sign up (Team → Invite, then they choose "I was invited — create my account").
 
 **Moved so far:** sign-in and team, songs (including bulk import), services with version history and conflict merging, templates, themes, church settings, **output screens (projector, stream overlay, stage monitor), live sync, and the phone remote**.
 **Also moved:** the media library (pictures, video, music) and imported Google fonts. Files are kept in two public Supabase Storage buckets, `media` and `fonts`, under unguessable names (so the projector pages need no login). Uploads are limited by your Supabase plan: the free plan allows 50 MB per file; raise it under Supabase → Storage → Settings for bigger videos.
-**Not moved yet (coming in the last phases):** Bible search and Google Slides import.
+**Also moved (phase 4):** scripture and Google Slides import.
+- The World English Bible is a file that ships with the site (`bible-web.bin`); the browser reads it directly, so lookups and search are instant and keep working offline once it has loaded. Translations the team imports are stored in the `bible_imports` table.
+- Google Slides links need one small server-side helper, because Google doesn't let a web page fetch a deck directly. Deploy the Edge Function in `supabase/functions/google-slides` (Bolt: ask it to deploy that function). Uploading a `.pptx` file works without it.
+
+**Everything in the app now runs on Supabase.** The original Node server (`npm start`) still works on its own for local use.
 
 **How live sync works on Supabase:** it uses Realtime *broadcast* channels. Each output screen listens on its own channel named after its secret link, the phone remote on one named after the remote link, and operators on a team channel named by a key only team members can read. Regenerating a link retires its channel. If two computers have the operator screen open, the phone drives the one used most recently. Slides still reach the projector with no internet when it runs on the same computer as the operator screen.
 

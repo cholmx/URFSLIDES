@@ -141,6 +141,7 @@ async function loadData() {
   const [songs, services, outputs, themes, fonts, media, translations] = await Promise.all([cachedGet('/songs', 'songs'), cachedGet('/services', 'services'), cachedGet('/outputs', 'outputs'), cachedGet('/themes', 'themes'), cachedGet('/fonts', 'fonts'), cachedGet('/media', 'media'), cachedGet('/bible/translations', 'translations')]);
   S.songs = songs; S.services = services; S.outputs = outputs; S.themes = themes; S.fonts = fonts; S.media = media; S.translations = translations;
   warmFonts();
+  if (backend && S.online) api('/bible/passage?t=WEB&ref=Genesis%201%3A1').catch(() => {}); // fetch the Bible once so scripture works offline
   // pre-cache every service for offline use
   if (S.online) for (const s of services.slice(0, 12)) api('/services/' + s.id).then((d) => cache.set('svc_' + s.id, d)).catch(() => {});
   const last = cache.get('open_service');
@@ -1632,6 +1633,7 @@ async function importSlidesDialog(target) {
   const fromLink = h('button', { class: 'btn small', text: 'Get from Google', onclick: () => {
     const u = link.value.trim(); if (!u) return;
     read(async () => {
+      if (backend) return backend.googleSlides(u);
       const res = await fetch('/api/import/google-slides', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ url: u }), credentials: 'same-origin' });
       if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || 'Couldn’t get that deck.'); return res.arrayBuffer();
     }, 'Google Slides import');
