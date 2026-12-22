@@ -240,7 +240,7 @@ function renderSide() {
     svc.groups.forEach((g, i) => {
       const t = GROUP_TYPES[g.type];
       const el = h('div', { class: 'item' + (S.itemId === g.id && S.view === 'item' ? ' sel' : '') + (S.live.groupId === g.id && S.live.mode === 'slide' ? ' liveitem' : ''), draggable: true, dataset: { id: g.id },
-        onclick: () => { S.itemId = g.id; S.view = 'item'; renderMain(); } },
+        onclick: () => { S.itemId = g.id; S.view = 'item'; S.selMode = false; S.sel.clear(); renderMain(); } },
       h('span', { class: 'gdot', style: `background:${t.color}`, title: t.label }),
       h('span', { class: 't', text: g.title || t.label }), h('span', { class: 'n', text: g.slides.length }),
       h('span', { class: 'ctl' },
@@ -353,6 +353,7 @@ function renderItem() {
     h('div', { class: 'view-head' },
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label)),
     pruneBar(h('div', { class: 'itembar' },
+    h('div', { class: 'grp' }, h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Choose a theme for every slide in this item (a slide with its own theme keeps it)', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme for all slides'), g.slides.length > 1 && h('button', { class: 'btn small' + (S.selMode ? ' on' : ''), title: 'Pick several slides to give them a theme together', onclick: () => { S.selMode = !S.selMode; if (!S.selMode) S.sel.clear(); renderCenter(); } }, icon('check'), S.selMode ? 'Done selecting' : 'Select slides')),
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
     h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
     selectionBar(g),
@@ -364,17 +365,17 @@ const toggleSel = (id) => { if (S.sel.has(id)) S.sel.delete(id); else S.sel.add(
 function selectionBar(g) {
   const picked = g.slides.filter((s) => S.sel.has(s.id));
   S.sel = new Set(picked.map((s) => s.id));
-  if (!picked.length) return null;
-  return h('div', { class: 'selbar' }, h('b', { text: `${picked.length} slide${picked.length > 1 ? 's' : ''} selected` }),
-    h('button', { class: 'btn small', onclick: () => pickTheme(g, picked) }, icon('palette'), 'Theme…'),
+  if (!picked.length && !S.selMode) return null;
+  return h('div', { class: 'selbar' }, h('b', { text: picked.length ? `${picked.length} slide${picked.length > 1 ? 's' : ''} selected` : 'Click the slides you want to change' }),
+    h('button', { class: 'btn small', disabled: !picked.length, onclick: () => pickTheme(g, picked) }, icon('palette'), 'Theme for these…'),
     h('button', { class: 'btn small', onclick: () => { S.sel = new Set(g.slides.map((s) => s.id)); renderCenter(); } }, 'Select all'),
-    h('button', { class: 'btn small', onclick: () => { S.sel.clear(); renderCenter(); } }, 'Done'));
+    h('button', { class: 'btn small', onclick: () => { S.sel.clear(); S.selMode = false; renderCenter(); } }, 'Done'));
 }
 function slideCard(g, s, i) {
   const isSong = g.type === 'song';
   const color = isSong ? kindColor(s.kind) : '#8b93a1';
   const badge = isSong ? (KIND_BADGE[s.kind] || (/\d+/.exec(s.label) || [''])[0]) : String(i + 1);
-  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSel(s.id); return; } if (S.sel.size) { S.sel.clear(); renderCenter(); } goLive(g.id, s.id); }, ondblclick: () => editSlide(g, s) },
+  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (S.selMode || e.ctrlKey || e.metaKey || e.shiftKey) { toggleSel(s.id); return; } if (S.sel.size) { S.sel.clear(); renderCenter(); } goLive(g.id, s.id); }, ondblclick: () => editSlide(g, s) },
     h('div', { class: 'sh', style: `color:${color}` },
       h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
       h('button', { class: 'icon', title: 'Edit', text: '✎', onclick: (e) => { e.stopPropagation(); editSlide(g, s); } }),
@@ -845,10 +846,10 @@ async function editSlide(g, s) {
     const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, reset);
     body = h('div', { class: 'sled' },
       h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use the bar below to change how it looks — only this slide changes.' })),
+      h('label', { class: 'f' }, 'Theme for this slide', themeSel),
       bar, bgRow,
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label (operator only)', label)),
-      refRow,
-      h('label', { class: 'f' }, 'Theme for this slide', themeSel));
+      refRow);
     showSz(); syncRef();
     requestAnimationFrame(() => { redraw(); requestAnimationFrame(() => { redraw(); txt.focus(); }); });
     apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type !== 'song' && kind.value === '' ? '' : ref.value.trim(), size: sz, look: { ...look } }); };
