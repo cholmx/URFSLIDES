@@ -133,3 +133,14 @@ The app now has a second backend. With a Supabase project connected it runs as a
 
 ## Not built yet
 NDI output, chords / lead sheets, CCLI reporting.
+
+## Before you go live on Supabase (checklist)
+
+1. Run the four migrations in `supabase/migrations/` in order (they are safe to run twice).
+2. Supabase → Authentication: turn **Confirm email** off, and make sure **Realtime** is enabled.
+3. Deploy the `google-slides` Edge Function (only needed for Google Slides links).
+4. Raise the Storage upload limit if you use large videos (Storage → Settings).
+5. Open the site and create the first account — it becomes the admin. Everyone else joins through an invite from Team.
+6. Run `supabase/tests/audit.sql` in the SQL editor: every line should start with `ok`. It checks that signed-out visitors can touch nothing, every table is protected, and uploads can't carry scripts.
+
+Checked with a local stand-in for Supabase: sign-in, saving with conflict merge, live sync to projector/stage/phone, uploads, fonts, scripture, offline start, and editing offline then syncing on reconnect. Not yet checked on a real Supabase project: do one test service end to end before Sunday.
