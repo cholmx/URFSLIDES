@@ -1,5 +1,7 @@
 import { fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown } from '/lib.mjs';
 
+const CFG = window.WP_SUPABASE || null;
+const backend = CFG && CFG.url ? (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
 const token = location.pathname.split('/').filter(Boolean).pop();
 const layers = [document.getElementById('a'), document.getElementById('b')];
 const hint = document.getElementById('hint');
@@ -46,7 +48,7 @@ function applyCfg() {
   if (cfg.kind === 'stage' || !cfg.audio) applyMusic(null, 0.5);
 }
 async function loadCfg() {
-  try { const r = await fetch('/api/output-config/' + encodeURIComponent(token), { cache: 'no-cache' }); if (!r.ok) throw 0; const d = await r.json(); cfg = { ...DEF, ...d.config }; localStorage.setItem('wp_out_cfg_' + token, JSON.stringify(cfg)); }
+  try { const d = backend ? await backend.outputConfig(token) : await (async () => { const r = await fetch('/api/output-config/' + encodeURIComponent(token), { cache: 'no-cache' }); if (!r.ok) throw 0; return r.json(); })(); cfg = { ...DEF, ...d.config }; localStorage.setItem('wp_out_cfg_' + token, JSON.stringify(cfg)); }
   catch { /* offline: keep the saved settings */ }
   applyCfg(); if (last) { const p = last; last = null; render(p); }
 }
@@ -182,10 +184,10 @@ function command(action) {
 // 1) server relay
 let delay = 1000;
 function connect() {
-  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws?role=output&token=${encodeURIComponent(token)}`);
+  const ws = backend ? backend.socket('output', token) : new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws?role=output&token=${encodeURIComponent(token)}`);
   ws.onopen = () => { delay = 1000; };
   ws.onmessage = (ev) => { try { const m = JSON.parse(ev.data); if (m.type === 'config') loadCfg(); else if (m.type === 'live') render(m.payload); else if (m.type === 'cmd') command(m.action); } catch { /* ignore */ } };
-  ws.onclose = () => { setTimeout(connect, delay); delay = Math.min(delay * 2, 15000); };
+  ws.onclose = (e) => { if (ws.auto || (e && e.code === 4001)) return; setTimeout(connect, delay); delay = Math.min(delay * 2, 15000); };
   ws.onerror = () => ws.close();
 }
 applyCfg(); loadCfg(); setInterval(loadCfg, 60000);

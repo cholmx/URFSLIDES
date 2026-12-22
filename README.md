@@ -114,13 +114,15 @@ The app now has a second backend. With a Supabase project connected it runs as a
 
 **Set up**
 1. In Bolt, connect the project to Supabase (Bolt Database). Bolt provides `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-2. Run the migration in `supabase/migrations/20260101000000_foundation.sql`.
+2. Run the migrations in `supabase/migrations/`, in order (`…foundation.sql`, then `…outputs.sql`).
 3. In Supabase → Authentication, turn **off** "Confirm email" (otherwise new people must click an email link before they can sign in).
 4. Publish. Bolt runs `npm run build`, which writes the site to `dist/`.
 5. Open the site. The first person to sign up becomes the administrator. After that, only invited emails can sign up (Team → Invite, then they choose "I was invited — create my account").
 
-**Moved so far:** sign-in and team, songs (including bulk import), services with version history and conflict merging, templates, themes, and church settings.
-**Not moved yet (coming in the next phases):** projector/stream/stage outputs and live sync, the media library and fonts, Bible search, Google Slides import, the phone remote.
+**Moved so far:** sign-in and team, songs (including bulk import), services with version history and conflict merging, templates, themes, church settings, **output screens (projector, stream overlay, stage monitor), live sync, and the phone remote**.
+**Not moved yet (coming in the next phases):** the media library and fonts, Bible search, Google Slides import.
+
+**How live sync works on Supabase:** it uses Realtime *broadcast* channels. Each output screen listens on its own channel named after its secret link, the phone remote on one named after the remote link, and operators on a team channel named by a key only team members can read. Regenerating a link retires its channel. If two computers have the operator screen open, the phone drives the one used most recently. Slides still reach the projector with no internet when it runs on the same computer as the operator screen.
 
 **Local checks**: `npm run dev` builds and serves `dist/`. `supabase/tests/` holds the SQL access-rule test, a small fake Supabase used to test the app without a real project, and the adapter test.
 

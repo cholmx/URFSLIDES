@@ -92,14 +92,35 @@ async function auth(req, res, url, body) {
     send(res, 404, { msg: 'no ' + p });
   } catch (e) { send(res, e.status || 400, { code: e.status || 400, msg: e.message, message: e.message }); }
 }
-http.createServer(async (req, res) => {
+const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   if (req.method === 'OPTIONS') return send(res, 204, undefined, { 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': '*' });
   let raw = ''; for await (const ch of req) raw += ch; let body = {}; try { body = raw ? JSON.parse(raw) : {}; } catch { /* */ }
   if (url.pathname.startsWith('/rest/v1/')) return rest(req, res, url, body);
   if (url.pathname.startsWith('/auth/v1/')) return auth(req, res, url, body);
+  if (url.pathname === '/realtime/v1/api/broadcast') { for (const m of body.messages || []) fan(null, m.topic.startsWith('realtime:') ? m.topic : 'realtime:' + m.topic, { type: 'broadcast', event: m.event, payload: m.payload }); return send(res, 202, {}); }
   let p = url.pathname; if (p.startsWith('/output/')) p = '/output.html'; else if (p.startsWith('/remote/')) p = '/remote.html'; else if (p === '/') p = '/index.html';
   const f = path.join(dist, path.normalize(p)); if (!f.startsWith(dist) || !fs.existsSync(f)) { res.writeHead(404).end(); return; }
   const T = { html: 'text/html', js: 'text/javascript', mjs: 'text/javascript', css: 'text/css', json: 'application/json', webmanifest: 'application/manifest+json' };
   res.writeHead(200, { 'Content-Type': T[f.split('.').pop()] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); fs.createReadStream(f).pipe(res);
-}).listen(PORT, () => console.log('emu on', PORT));
+});
+// ---- Realtime (Phoenix channels, JSON protocol 1.0.0) ----
+const { WebSocketServer } = require('ws');
+const wss = new WebSocketServer({ noServer: true });
+const topics = new Map();
+function fan(from, topic, payload) { for (const c of topics.get(topic) || []) if (c !== from || (c.self && c.self.get(topic))) c.send(JSON.stringify({ topic, event: 'broadcast', payload, ref: null })); }
+server.on('upgrade', (req, sock, head) => { if (!req.url.startsWith('/realtime/v1/websocket')) return sock.destroy(); wss.handleUpgrade(req, sock, head, (ws) => wss.emit('connection', ws)); });
+wss.on('connection', (ws) => {
+  ws.joined = new Set(); ws.self = new Map();
+  const reply = (m, response = {}) => ws.send(JSON.stringify({ topic: m.topic, event: 'phx_reply', payload: { status: 'ok', response }, ref: m.ref, join_ref: m.join_ref }));
+  ws.on('message', (raw) => {
+    let m; try { m = JSON.parse(raw.toString()); } catch { return; }
+    if (m.event === 'heartbeat') return reply(m);
+    if (m.event === 'phx_join') { if (!topics.has(m.topic)) topics.set(m.topic, new Set()); topics.get(m.topic).add(ws); ws.joined.add(m.topic); ws.self.set(m.topic, !!(m.payload.config && m.payload.config.broadcast && m.payload.config.broadcast.self)); return reply(m, { postgres_changes: [] }); }
+    if (m.event === 'phx_leave') { (topics.get(m.topic) || new Set()).delete(ws); ws.joined.delete(m.topic); return reply(m); }
+    if (m.event === 'broadcast') { fan(ws, m.topic, m.payload); return; }
+    if (m.event === 'access_token') return;
+  });
+  ws.on('close', () => { for (const t of ws.joined) (topics.get(t) || new Set()).delete(ws); });
+});
+server.listen(PORT, () => console.log('emu on', PORT));

@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js';
 import clean from '../../server/clean.js';
 import merge from '../../server/merge.js';
 import theme from '../../server/theme.js';
+import outputs from '../../server/outputs.js';
 
 const { cleanGroups, cleanSections, cleanArrangement, cleanPerSlide, str } = clean;
 
@@ -13,8 +14,10 @@ const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.t
 const freshIds = (groups) => groups.map((g) => ({ ...g, id: hex(5), slides: (g.slides || []).map((s) => ({ ...s, id: hex(5) })) }));
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
-export function createBackend({ url, anonKey }) {
-  const sb = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false } });
+const RC = new Set(['next', 'prev', 'blank', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
+
+export function createBackend({ url, anonKey, vsn }) {
+  const sb = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, ...(vsn ? { realtime: { vsn } } : {}) });
 
   // Turn a supabase-js result into data, or throw an error shaped like the server's errors.
   const ok = ({ data, error, status }) => {
@@ -29,6 +32,7 @@ export function createBackend({ url, anonKey }) {
   const songRow = (r) => ({ id: r.id, title: r.title, ccli: r.ccli, copyright: r.copyright, lyrics: r.lyrics, sections: r.sections, arrangement: r.arrangement, perSlide: r.per_slide, updatedAt: r.updated_at });
   const themeRow = (r) => ({ ...r.data, id: 'custom:' + r.id, name: r.data.name });
   const svcRow = (r, full = true) => ({ id: r.id, title: r.title, date: r.date, theme: r.theme, version: r.version, updatedAt: r.updated_at, ...(full ? { groups: r.groups } : {}) });
+  const outRow = (r) => ({ id: r.id, name: r.name, token: r.token, config: outputs.cleanConfig(r.config) });
   const SVC_LIST = 'id,title,date,theme,version,updated_at';
 
   async function currentUser() {
@@ -74,6 +78,183 @@ export function createBackend({ url, anonKey }) {
     }
     throw fail('Someone else keeps saving this service. Try again in a moment.', 409);
   }
+
+
+  // ---------------------------------------------------------------------------------------------
+  // Live sync over Supabase Realtime (broadcast). It looks like a WebSocket to the rest of the app.
+  //   team:<key>      operators tell each other where the service is
+  //   out:<token>     one per output screen: the operator sends slides, the screen says hello
+  //   remote:<token>  the phone remote and the operators
+  // Channel names are secrets only the team (or the holder of a link) knows.
+  // ---------------------------------------------------------------------------------------------
+  const shell = () => ({ readyState: 0, onopen: null, onclose: null, onmessage: null, onerror: null, auto: false, send() {}, close() {} });
+  const fire = (s, name, ev) => { try { if (s[name]) s[name](ev); } catch { /* a handler failed; keep the connection */ } };
+  const asEvent = (m) => ({ data: JSON.stringify(m) });
+  function chan(name, onMsg, onStatus) {
+    const ch = sb.channel(name, { config: { broadcast: { self: false, ack: false } } });
+    let joined = false, queue = [];
+    const push = (obj) => { try { ch.send({ type: 'broadcast', event: 'm', payload: obj }).catch(() => {}); } catch { /* not connected */ } };
+    ch.on('broadcast', { event: 'm' }, ({ payload }) => { try { onMsg(payload || {}); } catch { /* ignore a bad message */ } });
+    ch.subscribe((st) => {
+      if (st === 'SUBSCRIBED') { joined = true; const q = queue; queue = []; q.forEach(push); }
+      else if (st === 'CLOSED' || st === 'CHANNEL_ERROR' || st === 'TIMED_OUT') joined = false;
+      if (onStatus) onStatus(st);
+    });
+    return {
+      // Messages sent before the channel has joined wait their turn (only the newest slide is kept).
+      send: (obj) => { if (joined) return push(obj); if (obj && obj.type === 'live') queue = queue.filter((q) => q.type !== 'live'); if (queue.length < 20) queue.push(obj); },
+      close: () => { try { sb.removeChannel(ch); } catch { /* ignore */ } },
+    };
+  }
+  const isUp = (st) => st === 'SUBSCRIBED';
+  const isDown = (st) => st === 'CLOSED' || st === 'CHANNEL_ERROR' || st === 'TIMED_OUT';
+
+  let opLive = null; // this browser's operator connection (set while the operator screen is open)
+
+  function operatorSocket() {
+    const s = shell();
+    const cid = hex(6);
+    let active = Date.now(), myOutline = null, lastLive = null, seq = 0, team = null, remote = null, remoteToken = '', closed = false, timer = null, up = 0;
+    const peers = new Map(), remotesSeen = new Map(), outs = new Map(); // outs: token -> { c, seen: Map }
+    const fresh = (ms) => Date.now() - ms < 9000;
+    const elected = () => {
+      const all = [{ cid, active, has: !!myOutline }, ...[...peers].filter(([, p]) => fresh(p.seen)).map(([c, p]) => ({ cid: c, active: p.active, has: p.has }))];
+      all.sort((a, b) => (b.has - a.has) || (b.active - a.active) || (a.cid < b.cid ? -1 : 1));
+      return all[0].cid === cid;
+    };
+    const operatorCount = () => 1 + [...peers.values()].filter((p) => fresh(p.seen)).length;
+    const toOutputs = (m, only) => { for (const [tok, o] of outs) if (!only || only === tok) o.c.send(m); };
+    const presence = () => { if (remote && elected()) remote.send({ type: 'presence', operators: operatorCount() }); };
+    const onTeam = (m) => {
+      if (m.t === 'op' && m.cid && m.cid !== cid) peers.set(m.cid, { active: Number(m.active) || 0, has: !!m.has, seen: Date.now() });
+      else if (m.t === 'gone') peers.delete(m.cid);
+      else if (m.t === 'rt' && typeof m.token === 'string' && m.token !== remoteToken) openRemote(m.token);
+      else if (m.type === 'live' && m.payload && typeof m.payload === 'object') { lastLive = m.payload; fire(s, 'onmessage', asEvent(m)); }
+      else if (m.type === 'hello' && elected() && lastLive) team.send({ type: 'live', payload: lastLive });
+    };
+    const onRemote = (m) => {
+      if (m.type === 'hello') { if (elected()) { presence(); if (myOutline) remote.send({ type: 'outline', outline: myOutline }); if (lastLive) remote.send({ type: 'live', payload: lastLive }); } }
+      else if (m.type === 'beacon' && m.id) remotesSeen.set(String(m.id).slice(0, 20), Date.now());
+      else if (m.type === 'rc' && RC.has(m.action) && elected()) {
+        const cmd = { type: 'rc', action: m.action };
+        if (m.action === 'goto') { if (typeof m.groupId !== 'string' || typeof m.slideId !== 'string' || m.groupId.length > 40 || m.slideId.length > 40) return; cmd.groupId = m.groupId; cmd.slideId = m.slideId; }
+        if (m.action === 'mixMusic' || m.action === 'mixVideo') { const v = Number(m.value); if (!Number.isFinite(v)) return; cmd.value = Math.min(1, Math.max(0, v)); }
+        const now = Date.now(); s.rcTokens = Math.min(30, (s.rcTokens ?? 30) + ((now - (s.rcT0 || now)) / 1000) * 20); s.rcT0 = now; // 20 commands a second, burst of 30
+        if (s.rcTokens < 1) return; s.rcTokens -= 1;
+        fire(s, 'onmessage', asEvent(cmd));
+      }
+    };
+    function openRemote(token) {
+      if (remote) remote.close();
+      remoteToken = token;
+      remote = chan('remote:' + token, onRemote, (st) => { if (isUp(st)) presence(); });
+    }
+    async function syncOutputs() {
+      let rows; try { rows = ok(await sb.from('outputs').select('token')); } catch { return; }
+      const want = new Set(rows.map((r) => r.token));
+      for (const [tok, o] of outs) if (!want.has(tok)) { o.c.close(); outs.delete(tok); }
+      for (const tok of want) {
+        if (outs.has(tok)) continue;
+        const o = { seen: new Map(), c: null };
+        o.c = chan('out:' + tok, (m) => {
+          if (m.type === 'hello' && elected() && lastLive) o.c.send({ type: 'live', payload: lastLive });
+          else if (m.type === 'beacon' && m.id) o.seen.set(String(m.id).slice(0, 20), Date.now());
+        });
+        outs.set(tok, o);
+      }
+    }
+    async function init() {
+      const [key, token] = await Promise.all([rpc('get_live_key'), rpc('get_remote_token')]);
+      if (closed) return;
+      team = chan('team:' + key, onTeam, (st) => {
+        if (isUp(st)) { if (!up++) { s.auto = true; } s.readyState = 1; fire(s, 'onopen', {}); team.send({ type: 'hello' }); beacon(); }
+        else if (isDown(st) && s.readyState === 1) { s.readyState = 0; fire(s, 'onclose', { code: 1006, transient: true }); }
+      });
+      openRemote(token);
+      await syncOutputs();
+      timer = setInterval(beacon, 3000);
+    }
+    function beacon() { if (team) team.send({ t: 'op', cid, active, has: !!myOutline }); presence(); }
+    const touch = () => { active = Date.now(); };
+    for (const ev of ['pointerdown', 'keydown']) if (typeof document !== 'undefined') document.addEventListener(ev, touch, true);
+
+    s.send = (data) => {
+      let m; try { m = JSON.parse(data); } catch { return; }
+      if (!m || typeof m !== 'object') return;
+      active = Date.now();
+      if (m.type === 'outline' && m.outline && typeof m.outline === 'object') { myOutline = m.outline; if (remote && elected()) remote.send({ type: 'outline', outline: myOutline }); beacon(); }
+      else if (m.type === 'cmd' && ['play', 'pause', 'restart'].includes(m.action)) toOutputs({ type: 'cmd', action: m.action });
+      else if (m.type === 'live' && m.payload && typeof m.payload === 'object') {
+        lastLive = { ...m.payload, seq: ++seq, at: Date.now() };
+        const out = { type: 'live', payload: lastLive };
+        if (team) team.send(out); toOutputs(out); if (remote) remote.send(out);
+      }
+    };
+    s.close = () => { closed = true; s.readyState = 3; clearInterval(timer); if (team) { team.send({ t: 'gone', cid }); team.close(); } if (remote) remote.close(); for (const o of outs.values()) o.c.close(); outs.clear(); if (opLive === api2) opLive = null; };
+    const api2 = {
+      syncOutputs,
+      notify: (tok) => toOutputs({ type: 'config' }, tok),
+      revoke: (tok) => { const o = outs.get(tok); if (o) { o.c.send({ type: 'revoke' }); setTimeout(() => o.c.close(), 800); outs.delete(tok); } },
+      rotateRemote: (old, token) => { const prev = remote; if (prev) { prev.send({ type: 'revoke' }); setTimeout(() => prev.close(), 800); remote = null; } if (team) team.send({ t: 'rt', token }); openRemote(token); },
+      stats: () => {
+        const outputsSeen = {}; for (const [tok, o] of outs) outputsSeen[tok] = [...o.seen.values()].filter(fresh).length;
+        return { outputs: outputsSeen, operators: operatorCount(), remotes: [...remotesSeen.values()].filter(fresh).length };
+      },
+    };
+    opLive = api2;
+    init().catch(() => { if (!closed) { s.readyState = 3; fire(s, 'onclose', { code: 1006 }); } });
+    return s;
+  }
+
+  function outputSocket(token) {
+    const s = shell(); s.auto = true;
+    const id = hex(6); let timer = null, c = null;
+    const stop = () => { clearInterval(timer); if (c) c.close(); };
+    c = chan('out:' + token, (m) => {
+      if (m.type === 'live' || m.type === 'cmd' || m.type === 'config') fire(s, 'onmessage', asEvent(m));
+      else if (m.type === 'revoke') { s.auto = false; s.readyState = 3; stop(); fire(s, 'onclose', { code: 4001 }); }
+    }, (st) => {
+      if (isUp(st)) { s.readyState = 1; fire(s, 'onopen', {}); c.send({ type: 'hello' }); c.send({ type: 'beacon', id }); }
+      else if (isDown(st) && s.readyState === 1) { s.readyState = 0; fire(s, 'onclose', { code: 1006, transient: true }); }
+    });
+    timer = setInterval(() => c.send({ type: 'beacon', id }), 5000);
+    s.close = () => { s.readyState = 3; stop(); };
+    return s;
+  }
+
+  function remoteSocket(token) {
+    const s = shell(); s.auto = true;
+    const id = hex(6); let timer = null, c = null, lastOp = 0;
+    const stop = () => { clearInterval(timer); if (c) c.close(); };
+    c = chan('remote:' + token, (m) => {
+      if (m.type === 'presence' || m.type === 'outline') lastOp = Date.now();
+      if (m.type === 'live' || m.type === 'outline' || m.type === 'presence') fire(s, 'onmessage', asEvent(m));
+      else if (m.type === 'revoke') { s.auto = false; s.readyState = 3; stop(); fire(s, 'onclose', { code: 4001 }); }
+    }, (st) => {
+      if (isUp(st)) { s.readyState = 1; fire(s, 'onopen', {}); c.send({ type: 'hello' }); c.send({ type: 'beacon', id }); }
+      else if (isDown(st) && s.readyState === 1) { s.readyState = 0; fire(s, 'onclose', { code: 1006, transient: true }); }
+    });
+    timer = setInterval(() => {
+      c.send({ type: 'beacon', id });
+      if (s.readyState === 1 && Date.now() - lastOp > 10000) fire(s, 'onmessage', asEvent({ type: 'presence', operators: 0 }));
+    }, 5000);
+    s.send = (data) => {
+      let m; try { m = JSON.parse(data); } catch { return; }
+      if (!m || m.type !== 'rc') return;
+      if (Date.now() - lastOp > 10000) { fire(s, 'onmessage', asEvent({ type: 'rcack', ok: false })); return; }
+      c.send(m);
+    };
+    s.close = () => { s.readyState = 3; stop(); };
+    return s;
+  }
+
+  // Output pages have no login: they ask for their own settings with their secret token.
+  async function outputConfig(token) {
+    const r = ok(await sb.rpc('output_config', { p_token: token }));
+    if (!r) throw fail('Unknown output', 404);
+    return { name: r.name, config: outputs.cleanConfig(r.config) };
+  }
+  const socket = (role, token) => (role === 'operator' ? operatorSocket() : role === 'output' ? outputSocket(token) : remoteSocket(token));
 
   // ---- routes: [method, pattern, handler(params, body, query)] ----
   const none = () => [];
@@ -205,10 +386,50 @@ export function createBackend({ url, anonKey }) {
       return { app: 'worship-presenter', backend: 'supabase', exportedAt: new Date().toISOString(), church: (await all('church'))[0], songs: await all('songs'), themes: await all('themes'), services: await all('services'), templates: await all('service_templates') };
     }],
 
+
+    ['GET', '/outputs', async () => ok(await sb.from('outputs').select('*').order('id')).map(outRow)],
+    ['GET', '/outputs/status', async () => {
+      const st = opLive ? opLive.stats() : { outputs: {}, operators: 0 };
+      const rows = ok(await sb.from('outputs').select('id,token').order('id'));
+      return { operators: st.operators, outputs: rows.map((o) => ({ id: o.id, connected: st.outputs[o.token] || 0 })) };
+    }],
+    ['GET', '/output-presets', () => outputs.PRESETS],
+    ['POST', '/outputs', async (_, b) => {
+      const name = outputs.cleanName(b.name) || 'New output';
+      const row = ok(await sb.from('outputs').insert({ name, config: outputs.cleanConfig(b.config) }).select().single());
+      if (opLive) await opLive.syncOutputs();
+      return outRow(row);
+    }],
+    ['PUT', '/outputs/:id', async ({ id }, b) => {
+      const prev = ok(await sb.from('outputs').select('*').eq('id', id).maybeSingle());
+      if (!prev) throw fail('No such output', 404);
+      const name = b.name === undefined ? prev.name : outputs.cleanName(b.name);
+      if (!name) throw fail('Give the output a name.');
+      const cfg = outputs.cleanConfig(b.config, outRow(prev).config);
+      const row = ok(await sb.from('outputs').update({ name, config: cfg }).eq('id', id).select().single());
+      if (opLive) { opLive.notify(row.token); for (const t of await rpc('output_tokens_following', { p_id: Number(id) })) opLive.notify(t); }
+      return outRow(row);
+    }],
+    ['POST', '/outputs/:id/regenerate', async ({ id }) => {
+      const r = await rpc('regenerate_output_token', { p_id: Number(id) });
+      if (opLive) { opLive.revoke(r.old); await opLive.syncOutputs(); }
+      return outRow(ok(await sb.from('outputs').select('*').eq('id', id).single()));
+    }],
+    ['DELETE', '/outputs/:id', async ({ id }) => {
+      const row = ok(await sb.from('outputs').delete().eq('id', id).select('token'));
+      if (opLive) for (const r of row) opLive.revoke(r.token);
+      return { ok: true };
+    }],
+    ['GET', '/output-config/:token', async ({ token }) => outputConfig(decodeURIComponent(token))],
+    ['GET', '/remote', async () => ({ token: await rpc('get_remote_token'), connected: opLive ? opLive.stats().remotes : 0 })],
+    ['POST', '/remote/regenerate', async () => {
+      const r = await rpc('regenerate_remote_token');
+      if (opLive) opLive.rotateRemote(r.old, r.token);
+      return { token: r.token, connected: 0 };
+    }],
+
     // Not moved yet: these answer "empty" so the rest of the app starts normally.
-    ['GET', '/outputs', none], ['GET', '/outputs/status', () => ({ operators: 0, outputs: [] })], ['GET', '/output-presets', none],
     ['GET', '/fonts', none], ['GET', '/media', none], ['GET', '/bible/translations', none],
-    ['GET', '/remote', () => ({ token: '', connected: 0 })],
   ];
   const compiled = routes.map(([method, pat, fn]) => ({ method, re: new RegExp('^' + pat.replace(/:[a-z]+/g, '([^/]+)') + '$'), names: [...pat.matchAll(/:([a-z]+)/g)].map((m) => m[1]), fn }));
 
@@ -222,5 +443,5 @@ export function createBackend({ url, anonKey }) {
     }
     return later();
   }
-  return { api, client: sb };
+  return { api, client: sb, socket, outputConfig };
 }

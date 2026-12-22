@@ -24,7 +24,8 @@ function env(name) {
     console.warn('! SUPABASE_URL / SUPABASE_ANON_KEY not found. The site will build, but will ask for them when opened.');
     fs.writeFileSync(path.join(dist, 'config.js'), 'window.WP_SUPABASE = null;\nwindow.WP_NEEDS_CONFIG = true;\n');
   } else {
-    fs.writeFileSync(path.join(dist, 'config.js'), `window.WP_SUPABASE = ${JSON.stringify({ url, anonKey })};\n`);
+    const vsn = env('SUPABASE_REALTIME_VSN'); // only for testing against a stand-in server; leave unset on Bolt
+    fs.writeFileSync(path.join(dist, 'config.js'), `window.WP_SUPABASE = ${JSON.stringify({ url, anonKey, ...(vsn ? { vsn } : {}) })};\n`);
   }
   await require('esbuild').build({ entryPoints: [path.join(root, 'supabase/client/backend.mjs')], bundle: true, format: 'esm', platform: 'browser', target: 'es2022', minify: true, outfile: path.join(dist, 'backend.mjs'), logLevel: 'warning' });
   console.log('Built dist/ (' + (url ? 'Supabase connected' : 'no Supabase keys') + ')');

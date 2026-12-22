@@ -129,7 +129,7 @@ async function boot() {
   if (!st.user) return renderAuth('login');
   S.user = st.user;
   await loadData();
-  if (!backend) connectWs();
+  connectWs();
   renderMain();
   setInterval(pollRemote, 10000);
   setInterval(retrySave, 8000);
@@ -973,10 +973,10 @@ function showKeys() {
 // ---------- websocket ----------
 let wsDelay = 1000;
 function connectWs() {
-  const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
+  const ws = backend ? backend.socket('operator') : new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws');
   S.ws = ws;
   ws.onopen = () => { S.wsOpen = true; wsDelay = 1000; updateStatus(); scheduleOutline(); };
-  ws.onclose = () => { S.wsOpen = false; updateStatus(); setTimeout(connectWs, wsDelay); wsDelay = Math.min(wsDelay * 2, 15000); };
+  ws.onclose = () => { S.wsOpen = false; updateStatus(); if (ws.auto) return; setTimeout(connectWs, wsDelay); wsDelay = Math.min(wsDelay * 2, 15000); }; // a Supabase channel rejoins by itself
   ws.onerror = () => ws.close();
   ws.onmessage = async (ev) => {
     let m; try { m = JSON.parse(ev.data); } catch { return; }

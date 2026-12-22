@@ -1,5 +1,7 @@
 'use strict';
-(() => {
+(async () => {
+  const CFG = window.WP_SUPABASE || null;
+  const backend = CFG && CFG.url ? (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
   const token = location.pathname.split('/').filter(Boolean).pop();
   const $ = (id) => document.getElementById(id);
   const main = $('main'), banner = $('banner');
@@ -13,7 +15,7 @@
   const send = (obj) => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: 'rc', ...obj })); buzz(); } };
 
   function connect() {
-    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws?role=remote&token=${encodeURIComponent(token)}`);
+    ws = backend ? backend.socket('remote', token) : new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + `/ws?role=remote&token=${encodeURIComponent(token)}`);
     ws.onopen = () => { connected = true; delay = 1000; status(); };
     ws.onclose = (e) => { connected = false; status(); if (e.code === 4001) { revoked = true; showBanner('This remote link was replaced. Ask for the new link or QR code.', true); return; } if (!revoked) { setTimeout(connect, delay); delay = Math.min(delay * 2, 8000); } };
     ws.onerror = () => ws.close();
