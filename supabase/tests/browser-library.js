@@ -1,0 +1,24 @@
+const { chromium } = require('playwright'); const B = 'http://localhost:3111';
+const SP = '/tmp/claude-0/s/918633921622/scratchpad';
+(async () => {
+  const br = await chromium.launch(); const page = await (await br.newContext({ viewport: { width: 1600, height: 900 } })).newPage(); const errs = []; page.on('pageerror', (e) => errs.push(e.message));
+  await page.goto(B + '/');
+  await page.fill('input[placeholder="Church name"]', 'Grace'); await page.fill('input[placeholder="Your name"]', 'C');
+  await page.fill('input[placeholder="Email"]', 'c@example.org'); await page.fill('input[placeholder^="Password"]', 'password123'); await page.click('text=Create account'); await page.waitForSelector('.shell');
+  await page.evaluate(async () => { for (const [t, l] of [['Amazing Grace', 'Amazing grace how sweet the sound\nThat saved a wretch like me'], ['How Great Thou Art', 'O Lord my God\nWhen I in awesome wonder'], ['Good Good Father', "Oh I've heard a thousand stories\nof what they think You're like"]]) await fetch('/api/songs', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ title: t, lyrics: l, sections: [{ kind: 'verse', label: 'Verse 1', text: l }] }) }); });
+  await page.goto(B + '/'); await page.waitForSelector('.shell');
+  await page.click('.tab:has-text("Services")'); await page.click('.tile:has-text("New Service")'); await page.click('dialog >> text=Create'); await page.waitForSelector('.side .svc-head h3');
+  console.log('library visible:', await page.locator('.lib').count(), '| songs listed:', await page.locator('.librow').count());
+  await page.fill('.lib input[type=search]', 'wretch'); await page.waitForTimeout(300); console.log('lyric search:', await page.locator('.librow .l1').allInnerTexts());
+  await page.click('.librow .icon'); await page.waitForTimeout(400);
+  console.log('after + :', await page.locator('.side .item .t').allInnerTexts());
+  await page.fill('.lib input[type=search]', ''); await page.waitForTimeout(300);
+  await page.evaluate(() => { const dt = new DataTransfer(); const src = [...document.querySelectorAll('.librow')].find((e) => e.textContent.includes('Good Good')); src.dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true })); const t = document.querySelector('.side .item'); const r = t.getBoundingClientRect(); const o = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 2 }; t.dispatchEvent(new DragEvent('dragover', o)); t.dispatchEvent(new DragEvent('drop', o)); }); await page.waitForTimeout(500);
+  console.log('after drag to top:', await page.locator('.side .item .t').allInnerTexts());
+  await page.click('.lib .tab:has-text("Scripture")'); await page.fill('.lib input[type=search]', 'John 3:16'); await page.waitForTimeout(900);
+  await page.evaluate(() => { const dt = new DataTransfer(); document.querySelector('.lib .librow').dispatchEvent(new DragEvent('dragstart', { dataTransfer: dt, bubbles: true })); const t = document.querySelector('.side .additem'); const r = t.getBoundingClientRect(); const o = { dataTransfer: dt, bubbles: true, cancelable: true, clientX: r.left + 20, clientY: r.top + 5 }; t.dispatchEvent(new DragEvent('dragover', o)); t.dispatchEvent(new DragEvent('drop', o)); }); await page.waitForTimeout(900);
+  console.log('after scripture drag:', await page.locator('.side .item .t').allInnerTexts());
+  await page.click('.librow-none').catch(() => {});
+  await page.screenshot({ path: SP + '/lib.png' });
+  console.log(errs); await br.close();
+})();

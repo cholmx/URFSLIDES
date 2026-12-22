@@ -10,7 +10,7 @@ const clientId = uid();
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
 
 const S = {
-  sel: new Set(),
+  sel: new Set(), lib: { open: localStorage.getItem('wp_lib') !== '0', tab: 'songs', q: {} },
   user: null, church: { name: 'My Church', defaultTheme: 'preset:midnight' }, outputs: [], songs: [], services: [], themes: [], fonts: [], media: [], translations: [], mix: { music: 1, video: 1 }, music: null, lastFadeOut: 3, videoPaused: false, prep: null, bibleAbbr: localStorage.getItem('wp_pref_bible') || 'WEB',
   svc: null, view: 'home', itemId: null, songQuery: '',
   live: { groupId: null, slideId: null, mode: 'slide' }, frozen: false, history: [], n: 0,
@@ -196,6 +196,7 @@ function renderMain() {
       h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('scripture', 'Scripture'), tab('media', 'Media'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
+      h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, scripture and media beside your service', onclick: toggleLib }, icon('plus'), 'Library'),
       h('button', { class: 'btn small', title: 'Control from a phone', onclick: showRemote }, icon('phone'), 'Remote'),
       h('button', { class: 'btn small', title: 'Pre-service checklist', onclick: showChecklist }, icon('check'), 'Checklist'),
       h('button', { class: 'btn small', title: 'Search (/ or Ctrl+K)', onclick: openSearch }, icon('search'), 'Search'),
@@ -206,7 +207,7 @@ function renderMain() {
     (() => { $main = h('div', { class: 'main' }); return $main; })(),
     (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
   root.replaceChildren(shell);
-  renderSide(); renderCenter(); renderFoot(); updateStatus(); refreshLive();
+  renderSide(); renderCenter(); renderFoot(); renderLib(); updateStatus(); refreshLive();
 }
 
 function updateStatus() {
@@ -241,7 +242,7 @@ function renderSide() {
       h('button', { class: 'icon', title: 'Undo edit (Ctrl+Z)', text: '↶', onclick: () => undoEdit(1) }),
       h('button', { class: 'icon', title: 'Redo (Ctrl+Shift+Z)', text: '↷', onclick: () => undoEdit(-1) }),
       h('button', { class: 'icon', title: 'Version history', text: '↺', onclick: showHistory }))));
-  const list = h('div', { class: 'items' });
+  const list = h('div', { class: 'items' }); wireLibDrop(list);
   if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
   else {
     svc.groups.forEach((g, i) => {
@@ -512,11 +513,104 @@ async function songDialog(song) {
   if (r) renderSongs();
 }
 
-function addSongToService(song) {
-  if (!S.svc) return toast('Open a service first');
-  const g = { id: uid(), type: 'song', title: song.title, songId: song.id, notes: '', slides: sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement) };
-  S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); toast(`Added “${song.title}”`);
+function insertGroup(g, index) {
+  const at = index == null || index < 0 || index > S.svc.groups.length ? S.svc.groups.length : index;
+  S.svc.groups.splice(at, 0, g); touch(); S.itemId = g.id;
+  if (S.view !== 'item' && S.view !== 'home') S.view = 'item'; if (S.view === 'home') S.view = 'item';
+  renderSide(); renderCenter(); renderFoot();
 }
+function addSongToService(song, index) {
+  if (!S.svc) return toast('Open a service first');
+  insertGroup({ id: uid(), type: 'song', title: song.title, songId: song.id, notes: '', slides: sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement) }, index);
+  toast(`Added “${song.title}”`);
+}
+async function addScriptureToService(refText, abbr, index) {
+  if (!S.svc) return toast('Open a service first');
+  try {
+    const d = await api(`/bible/passage?t=${encodeURIComponent(abbr)}&ref=${encodeURIComponent(refText)}`);
+    const slides = passageSlides(d, { maxChars: Number(localStorage.getItem('wp_pref_vsize') || 220), numbers: localStorage.getItem('wp_pref_vnums') !== '0' });
+    insertGroup({ id: uid(), type: 'sermon', title: formatRef(d.book.name, d.verses, d.ends), notes: '', slides }, index);
+    toast(`Added ${formatRef(d.book.name, d.verses, d.ends)}`);
+  } catch (e) { toast(e.offline ? 'Scripture lookup needs a connection.' : e.message); }
+}
+function addMediaToService(m, index) {
+  if (!S.svc) return toast('Open a service first');
+  if (m.type === 'audio') return toast('Music is added from an item’s Music button.');
+  insertGroup({ id: uid(), type: 'looping', title: m.name.replace(/\.[^.]+$/, '').slice(0, 60), notes: '', loop: { on: false, seconds: 8 }, slides: [{ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: m.name, fit: 'contain', loop: false, mute: false } }] }, index);
+  toast(`Added “${m.name}”`);
+}
+
+// ---------- library panel: songs, scripture and media beside the service; click or drag to add ----------
+const LIB_MIME = 'application/x-wp-lib';
+const libDrag = (e, data) => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData(LIB_MIME, JSON.stringify(data)); e.dataTransfer.setData('text/plain', ''); dragId = null; };
+function dropToService(data, index) {
+  if (data.kind === 'song') { const s = S.songs.find((x) => x.id === data.id); if (s) addSongToService(s, index); }
+  else if (data.kind === 'scripture') addScriptureToService(data.ref, data.t, index);
+  else if (data.kind === 'media') { const m = S.media.find((x) => x.id === data.id); if (m) addMediaToService(m, index); }
+}
+function libDropIndex(list, e) {
+  const items = [...list.querySelectorAll('.item')];
+  const i = items.findIndex((el) => { const r = el.getBoundingClientRect(); return e.clientY < r.top + r.height / 2; });
+  return i < 0 ? items.length : i;
+}
+function wireLibDrop(list) {
+  const clear = () => list.querySelectorAll('.libover').forEach((x) => x.classList.remove('libover'));
+  list.addEventListener('dragover', (e) => {
+    if (!e.dataTransfer.types.includes(LIB_MIME) || !S.svc) return;
+    e.preventDefault(); clear();
+    const items = [...list.querySelectorAll('.item')], i = libDropIndex(list, e);
+    (items[i] || list.querySelector('.additem') || list).classList.add('libover');
+  });
+  list.addEventListener('dragleave', (e) => { if (!list.contains(e.relatedTarget)) clear(); });
+  list.addEventListener('drop', (e) => {
+    const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return;
+    e.preventDefault(); const i = libDropIndex(list, e); clear();
+    try { dropToService(JSON.parse(raw), i); } catch { /* ignore a bad drop */ }
+  });
+}
+let $lib = null;
+function renderLib() {
+  const shell = document.querySelector('.shell'); if (!shell) return;
+  shell.classList.toggle('withlib', !!S.lib.open);
+  if ($lib) { $lib.remove(); $lib = null; }
+  if (!S.lib.open) return;
+  const tabBtn = (id, label) => h('button', { class: 'tab' + (S.lib.tab === id ? ' on' : ''), text: label, onclick: () => { S.lib.tab = id; renderLib(); } });
+  const body = h('div', { class: 'libbody' });
+  const hint = h('div', { class: 'sub libhint', text: S.svc ? 'Click + or drag into the service list.' : 'Open a service to add to it.' });
+  const input = h('input', { type: 'search', placeholder: S.lib.tab === 'songs' ? 'Search songs and lyrics…' : S.lib.tab === 'scripture' ? 'e.g. John 3:16-18' : 'Search media…', value: S.lib.q[S.lib.tab] || '', autocomplete: 'off' });
+  const tsel = S.lib.tab === 'scripture' ? h('select', { class: 'libsel' }, S.translations.map((t) => h('option', { value: t.abbr, text: t.abbr, selected: t.abbr === S.bibleAbbr }))) : null;
+  const row = (title, sub, data, onAdd, extra) => h('div', { class: 'librow', draggable: true, ondragstart: (e) => libDrag(e, data), ondblclick: onAdd },
+    extra || null, h('div', { class: 'lt' }, h('div', { class: 'l1', text: title }), sub && h('div', { class: 'l2', text: sub })),
+    h('button', { class: 'icon', title: 'Add to service', text: '＋', onclick: (e) => { e.stopPropagation(); onAdd(); } }));
+  let seq = 0;
+  const fill = async () => {
+    const q = input.value.trim(); S.lib.q[S.lib.tab] = input.value;
+    if (S.lib.tab === 'songs') {
+      const ql = q.toLowerCase();
+      const hits = S.songs.filter((s) => !ql || s.title.toLowerCase().includes(ql) || s.lyrics.toLowerCase().includes(ql)).slice(0, 120);
+      body.replaceChildren(...(hits.length ? hits.map((s) => row(s.title, s.author || (s.ccli ? 'CCLI ' + s.ccli : ''), { kind: 'song', id: s.id }, () => addSongToService(s))) : [h('div', { class: 'empty', text: S.songs.length ? 'No matches.' : 'No songs yet — add some on the Songs tab.' })]));
+    } else if (S.lib.tab === 'media') {
+      const ql = q.toLowerCase();
+      const hits = S.media.filter((m) => m.type !== 'audio' && (!ql || m.name.toLowerCase().includes(ql)));
+      body.replaceChildren(...(hits.length ? [h('div', { class: 'libmedia' }, hits.map((m) => h('div', { class: 'libtile', draggable: true, title: m.name + ' — click + or drag', ondragstart: (e) => libDrag(e, { kind: 'media', id: m.id }), ondblclick: () => addMediaToService(m) },
+        mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true }), h('button', { class: 'icon', text: '＋', onclick: (e) => { e.stopPropagation(); addMediaToService(m); } }), h('div', { class: 'l2', text: m.name }))))] : [h('div', { class: 'empty', text: 'No pictures or videos yet — upload them on the Media tab.' })]));
+    } else {
+      const my = ++seq; if (!q) { body.replaceChildren(h('div', { class: 'empty', text: 'Type a passage, like Romans 8:28-30 or Psalm 23.' })); return; }
+      try {
+        const d = await api(`/bible/passage?t=${encodeURIComponent(tsel.value)}&ref=${encodeURIComponent(q)}`); if (my !== seq) return;
+        const label = formatRef(d.book.name, d.verses, d.ends) + ' (' + d.translation + ')';
+        body.replaceChildren(row(label, d.verses.length + ' verse' + (d.verses.length > 1 ? 's' : ''), { kind: 'scripture', ref: q, t: tsel.value }, () => addScriptureToService(q, tsel.value)), h('div', { class: 'libverses' }, verseHtml(d.verses.slice(0, 12))));
+      } catch (e) { if (my === seq) body.replaceChildren(h('div', { class: 'empty', text: e.offline ? 'Scripture lookup needs a connection.' : e.message })); }
+    }
+  };
+  let tm = 0; input.oninput = () => { clearTimeout(tm); tm = setTimeout(fill, S.lib.tab === 'scripture' ? 300 : 60); };
+  if (tsel) tsel.onchange = () => { S.bibleAbbr = tsel.value; localStorage.setItem('wp_pref_bible', tsel.value); fill(); };
+  $lib = h('div', { class: 'lib' }, h('div', { class: 'libhead' }, h('b', { text: 'Library' }), h('button', { class: 'icon', title: 'Hide', text: '✕', onclick: toggleLib })),
+    h('div', { class: 'seg libseg' }, tabBtn('songs', 'Songs'), tabBtn('scripture', 'Scripture'), tabBtn('media', 'Media')),
+    h('div', { class: 'libsearch' }, input, tsel), hint, body);
+  shell.append($lib); fill();
+}
+function toggleLib() { S.lib.open = !S.lib.open; localStorage.setItem('wp_lib', S.lib.open ? '1' : '0'); renderLib(); }
 
 // ---------- service + group editing ----------
 async function openService(id, { quiet } = {}) {
@@ -1224,6 +1318,12 @@ async function addMediaSlides(g) {
 // ---- scripture ----
 const tById = () => S.translations;
 const verseHtml = (verses) => verses.map((v) => h('span', { class: 'vs' }, h('sup', { text: v.v }), ' ' + v.text + ' '));
+/** Slides for a looked-up passage (one or more, split to a comfortable size). */
+function passageSlides(data, { maxChars = 220, numbers = true } = {}) {
+  const full = formatRef(data.book.name, data.verses, data.ends) + ' (' + data.translation + ')';
+  const parts = splitPassage(data.verses, { maxChars, numbers });
+  return parts.map((p) => ({ id: uid(), kind: 'scripture', label: parts.length > 1 ? formatRef(data.book.name, data.verses.filter((v) => p.verses.some((x) => x.c === v.c && x.v === v.v)), data.ends) : '', text: p.text, ref: full }));
+}
 async function scriptureDialog(g) {
   const tsel = h('select', {}, S.translations.map((t) => h('option', { value: t.abbr, text: t.abbr + ' — ' + t.name, selected: t.abbr === S.bibleAbbr })));
   const ref = h('input', { type: 'text', placeholder: 'e.g. John 3:16-18 or Psalm 23', autocomplete: 'off' });
@@ -1234,12 +1334,7 @@ async function scriptureDialog(g) {
   const q = h('input', { type: 'search', placeholder: 'Or search for words…', autocomplete: 'off' });
   const results = h('div', { class: 'vres' });
   let data = null, timer = 0, seq = 0;
-  const build = () => {
-    if (!data) return [];
-    const full = formatRef(data.book.name, data.verses, data.ends) + ' (' + data.translation + ')';
-    const parts = splitPassage(data.verses, { maxChars: Number(size.value), numbers: nums.checked });
-    return parts.map((p, i) => ({ id: uid(), kind: 'scripture', label: parts.length > 1 ? `${formatRef(data.book.name, data.verses.filter((v) => p.verses.some((x) => x.c === v.c && x.v === v.v)), data.ends)}` : '', text: p.text, ref: full }));
-  };
+  const build = () => (data ? passageSlides(data, { maxChars: Number(size.value), numbers: nums.checked }) : []);
   const draw = () => { const sl = build(); found.textContent = data ? `${sl.length} slide${sl.length === 1 ? '' : 's'}` : ''; };
   const look = async () => {
     const my = ++seq; const v = ref.value.trim(); if (!v) { data = null; prev.textContent = 'Type a reference to preview it.'; draw(); return; }
