@@ -46,7 +46,7 @@
   }
   function drawControl() {
     const c = cur(); const L = (outline && outline.live) || {};
-    const txt = !outline ? 'Waiting for the computer…' : L.mode === 'blank' ? '— Blank —' : L.mode === 'logo' ? '— Logo —' : c ? (c.s.text || (c.s.media ? '[' + c.s.media + ']' : '')) : 'Nothing live yet. Tap Next to start.';
+    const txt = !outline ? 'Waiting for the computer…' : L.mode === 'blank' ? '— Blank —' : L.mode === 'clear' ? '— Text cleared —' : L.mode === 'logo' ? '— Logo —' : c ? (c.s.text || (c.s.media ? '[' + c.s.media + ']' : '')) : 'Nothing live yet. Tap Next to start.';
     const nextT = live && live.next ? live.next.text : '';
     const now = el('div', { class: 'card', id: 'nowcard' }, el('div', { class: 'bar', style: `background:${c ? c.s.color || c.g.color : 'var(--mute)'}` }),
       el('div', { class: 'lbl' }, el('span', { text: c ? c.g.title + (c.s.label ? ' · ' + c.s.label : '') : 'Live' }), el('span', { text: outline && outline.frozen ? 'FROZEN' : outline && outline.countdown ? outline.countdown : '' })),
@@ -57,6 +57,7 @@
       el('div', { class: 'big' }, el('button', { class: 'b', html: ICON.prev, 'aria-label': 'Previous', onclick: () => send({ action: 'prev' }) }), el('button', { class: 'b next', html: ICON.next + ' Next', onclick: () => send({ action: 'next' }) })),
       el('div', { class: 'row4' },
         el('button', { class: 'b' + (L2 === 'blank' ? ' on' : ''), text: 'Blank', onclick: () => send({ action: 'blank' }) }),
+        el('button', { class: 'b' + (L2 === 'clear' ? ' on' : ''), text: 'Clear', onclick: () => send({ action: 'clear' }) }),
         el('button', { class: 'b' + (L2 === 'logo' ? ' on' : ''), text: 'Logo', onclick: () => send({ action: 'logo' }) }),
         el('button', { class: 'b' + (outline && outline.frozen ? ' on' : ''), text: 'Freeze', onclick: () => send({ action: 'freeze' }) }),
         el('button', { class: 'b', text: 'Back', onclick: () => send({ action: 'back' }) })),

@@ -627,7 +627,7 @@ function attachLive(server, db, bus) {
     bus.on('revoke', () => presence());
   }
   // The phone remote drives whichever operator screen was used most recently, so only one computer reacts.
-  const RC = new Set(['next', 'prev', 'blank', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
+  const RC = new Set(['next', 'prev', 'blank', 'clear', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
   const operators = () => [...clients].filter((c) => c.role === 'operator' && c.readyState === 1);
   const activeOp = () => { const ops = operators().sort((a, b) => (b.active || 0) - (a.active || 0)); return ops.find((o) => o.outline) || ops[0] || null; };
   const toRemotes = (obj) => { const s = JSON.stringify(obj); for (const c of clients) if (c.role === 'remote' && c.readyState === 1) c.send(s); };

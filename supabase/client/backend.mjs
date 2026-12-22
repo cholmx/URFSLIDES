@@ -19,7 +19,7 @@ const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.t
 const freshIds = (groups) => groups.map((g) => ({ ...g, id: hex(5), slides: (g.slides || []).map((s) => ({ ...s, id: hex(5) })) }));
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
-const RC = new Set(['next', 'prev', 'blank', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
+const RC = new Set(['next', 'prev', 'blank', 'clear', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
 
 export function createBackend({ url, anonKey, vsn, fontFetch }) {
   const sb = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, ...(vsn ? { realtime: { vsn } } : {}) });

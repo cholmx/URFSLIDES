@@ -199,7 +199,7 @@ function renderMain() {
       h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, scripture and media beside your service', onclick: toggleLib }, icon('plus'), 'Library'),
       h('button', { class: 'btn small', title: 'Control from a phone', onclick: showRemote }, icon('phone'), 'Remote'),
       h('button', { class: 'btn small', title: 'Pre-service checklist', onclick: showChecklist }, icon('check'), 'Checklist'),
-      h('button', { class: 'btn small', title: 'Search (/ or Ctrl+K)', onclick: openSearch }, icon('search'), 'Search'),
+      h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find a slide, song or verse' }), h('kbd', { text: '/' })),
       h('button', { class: 'btn small', title: 'Keyboard shortcuts', onclick: showKeys }, icon('keyboard')),
       h('button', { class: 'btn small', onclick: showOutputs }, icon('display'), 'Output'),
       S.user.isAdmin && h('button', { class: 'btn small', onclick: showTeam }, icon('users'), 'Team'),
@@ -263,10 +263,11 @@ function renderSide() {
   }
   $liveWrap = h('div', { class: 'liveboxwrap' },
     h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
-    h('div', { class: 'screen', id: 'livescreen' }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
+    h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
     h('div', { class: 'livebtns' },
       h('button', { class: 'btn', text: '◀', title: 'Previous (←)', onclick: () => step(-1) }),
       h('button', { class: 'btn', id: 'bBlank', text: 'Blank', title: 'B', onclick: () => toggleMode('blank') }),
+      h('button', { class: 'btn', id: 'bClear', text: 'Clear', title: 'C — hide the text, keep the background', onclick: () => toggleMode('clear') }),
       h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L', onclick: () => toggleMode('logo') }),
       h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F', onclick: toggleFreeze }),
       h('button', { class: 'btn', text: '▶', title: 'Next (→ / Space)', onclick: () => step(1) })),
@@ -744,10 +745,12 @@ async function editSlide(g, s) {
     const m = slide.media;
     const label = h('input', { type: 'text', value: slide.label, placeholder: m.name || 'Optional label (operator only)' });
     const fit = h('select', {}, h('option', { value: 'contain', text: 'Fit whole picture (bars if needed)', selected: m.fit !== 'cover' }), h('option', { value: 'cover', text: 'Fill the screen (may crop)', selected: m.fit === 'cover' }));
+    const after = h('select', {}, h('option', { value: '', text: 'Stay on the last frame', selected: m.after !== 'next' }), h('option', { value: 'next', text: 'Go to the next slide', selected: m.after === 'next' }));
     const loop = h('input', { type: 'checkbox', checked: !!m.loop }), mute = h('input', { type: 'checkbox', checked: !!m.mute });
     body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(440px,86vw)' }, h('label', { class: 'f' }, 'Label', label), h('label', { class: 'f' }, 'Size on screen', fit),
-      m.type === 'video' && h('label', { class: 'chk' }, loop, ' Loop the video'), m.type === 'video' && h('label', { class: 'chk' }, mute, ' Play without sound'));
-    apply = () => { slide.label = label.value.trim(); m.fit = fit.value; m.loop = loop.checked; m.mute = mute.checked; };
+      m.type === 'video' && h('label', { class: 'chk' }, loop, ' Loop the video'), m.type === 'video' && h('label', { class: 'chk' }, mute, ' Play without sound'),
+      m.type === 'video' && h('label', { class: 'f' }, 'When the video ends', after));
+    apply = () => { slide.label = label.value.trim(); m.fit = fit.value; m.loop = loop.checked; m.mute = mute.checked; m.after = loop.checked ? '' : after.value; };
   } else {
     const kinds = g.type === 'song' ? Object.entries(SECTION_KINDS).map(([k, v]) => [k, v.label]) : [['', 'Plain'], ['point', 'Point'], ['scripture', 'Scripture'], ['quote', 'Quote']];
     const kind = h('select', {}, kinds.map(([k, l]) => h('option', { value: k, text: l, selected: slide.kind === k })));
@@ -1022,7 +1025,18 @@ function goLive(groupId, slideId, { noHistory } = {}) {
   const prevGroup = S.live.groupId;
   S.live = { groupId, slideId, mode: 'slide' };
   S.videoPaused = false; syncMusicForGroup(prevGroup, groupId); startAutomation(prevGroup, groupId);
-  publish(); refreshLive();
+  publish(); refreshLive(); armVideoNext();
+}
+/** A video set to "go to the next slide when it ends": time it from the file's length. */
+function armVideoNext() {
+  clearTimeout(S.vTimer);
+  const cur = currentRef(); const m = cur && cur.slide.media;
+  if (!m || m.type !== 'video' || m.after !== 'next' || m.loop || S.live.mode !== 'slide') return;
+  const id = cur.slide.id, started = Date.now(); const v = document.createElement('video'); v.preload = 'metadata'; v.src = mediaUrl(m.file);
+  v.onloadedmetadata = () => {
+    if (!isFinite(v.duration)) return;
+    S.vTimer = setTimeout(() => { if (S.live.slideId === id && S.live.mode === 'slide' && !S.frozen) step(1); }, Math.max(0, v.duration * 1000 + 400 - (Date.now() - started)));
+  };
 }
 function step(d) {
   if (!S.svc) return;
@@ -1054,23 +1068,42 @@ function publish({ force, refresh } = {}) {
   if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify({ type: 'live', payload: p }));
 }
 
+/** Double-click the live preview to retype its text; the projector updates when you click away (Esc cancels). */
+function liveEdit() {
+  const cur = currentRef(); const txt = document.getElementById('livetxt');
+  if (!cur || !txt || S.live.mode !== 'slide' || cur.slide.media || S.frozen || txt.isContentEditable) return;
+  const original = cur.slide.text; let cancelled = false;
+  txt.contentEditable = 'plaintext-only'; txt.classList.add('editing'); txt.focus();
+  const range = document.createRange(); range.selectNodeContents(txt); range.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
+  const onKey = (e) => { if (e.key === 'Escape') { cancelled = true; txt.blur(); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) txt.blur(); e.stopPropagation(); };
+  const onBlur = () => {
+    txt.removeEventListener('keydown', onKey); txt.removeEventListener('blur', onBlur);
+    txt.contentEditable = 'false'; txt.classList.remove('editing');
+    const v = txt.innerText.replace(/\n+$/, '');
+    if (!cancelled && v !== original && S.svc) { cur.slide.text = v; touch(); publish(); renderCenter(); toast('Live text updated'); }
+    refreshLive();
+  };
+  txt.addEventListener('keydown', onKey); txt.addEventListener('blur', onBlur);
+}
 function refreshLive() {
   const scr = document.getElementById('livescreen'); if (!scr) return;
   const cur = currentRef(); const txt = document.getElementById('livetxt');
   const badge = document.getElementById('livebadge');
   const lt = resolveTheme(cur && cur.group, cur && cur.slide);
   applyTheme(scr, scr.querySelector('.box'), txt, lt, { background: false });
-  scr.style.background = S.live.mode === 'slide' && cur ? themeCss(lt).background : '#000';
-  backdrop(scr, S.live.mode === 'slide' && cur && !(cur.slide.media) ? lt : null);
+  const themed = (S.live.mode === 'slide' || S.live.mode === 'clear') && cur;
+  scr.style.background = themed ? themeCss(lt).background : '#000';
+  backdrop(scr, themed && !(cur.slide.media && S.live.mode === 'slide') ? lt : null);
   const holder = scr.querySelector('.pmedia'); const box = scr.querySelector('.box'); const m = S.live.mode === 'slide' && cur && cur.slide.media;
   if (m) { if (holder.dataset.file !== m.file) { holder.replaceChildren(mediaThumb(m, { bare: true })); holder.dataset.file = m.file; } holder.style.display = 'block'; box.style.display = 'none'; scr.style.background = '#000'; }
   else { holder.style.display = 'none'; holder.dataset.file = ''; if (holder.firstChild) holder.replaceChildren(); box.style.display = ''; }
   document.getElementById('vctl').classList.toggle('hidden', !(m && m.type === 'video'));
-  const shown = S.live.mode === 'logo' ? { text: S.church.name } : S.live.mode === 'blank' || !cur || m ? { text: '' } : cur.slide;
-  badge.textContent = S.frozen ? '❄ FROZEN' : S.live.mode === 'blank' ? 'BLANK' : S.live.mode === 'logo' ? 'LOGO' : cur ? 'LIVE' : '';
+  const shown = S.live.mode === 'logo' ? { text: S.church.name } : S.live.mode === 'blank' || S.live.mode === 'clear' || !cur || m ? { text: '' } : cur.slide;
+  badge.textContent = S.frozen ? '❄ FROZEN' : S.live.mode === 'blank' ? 'BLANK' : S.live.mode === 'clear' ? 'CLEAR' : S.live.mode === 'logo' ? 'LOGO' : cur ? 'LIVE' : '';
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
   if (!m) fitSlide(box, txt, shown, { min: 6, max: 60 });
   document.getElementById('bBlank').classList.toggle('active', S.live.mode === 'blank');
+  document.getElementById('bClear').classList.toggle('active', S.live.mode === 'clear');
   document.getElementById('bLogo').classList.toggle('active', S.live.mode === 'logo');
   document.getElementById('bFreeze').classList.toggle('activew', S.frozen);
   const flat = S.svc ? flattenService(S.svc.groups) : []; const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id);
@@ -1091,6 +1124,7 @@ const ACTIONS = [
   ['next', 'Next slide', ['ArrowRight', 'ArrowDown', 'Space', 'PageDown'], () => step(1)],
   ['prev', 'Previous slide', ['ArrowLeft', 'ArrowUp', 'PageUp'], () => step(-1)],
   ['blank', 'Blank the screen', ['b'], () => toggleMode('blank')],
+  ['clear', 'Clear the text, keep the background', ['c'], () => toggleMode('clear')],
   ['logo', 'Show the logo', ['l'], () => toggleMode('logo')],
   ['freeze', 'Freeze / unfreeze output', ['f'], toggleFreeze],
   ['back', 'Back to the previous live slide', ['u'], undoLive],
@@ -1746,7 +1780,7 @@ function runRemote(m) {
   if (!S.svc && m.action !== 'music') return;
   switch (m.action) {
     case 'next': step(1); break; case 'prev': step(-1); break;
-    case 'blank': toggleMode('blank'); break; case 'logo': toggleMode('logo'); break;
+    case 'clear': toggleMode('clear'); break; case 'blank': toggleMode('blank'); break; case 'logo': toggleMode('logo'); break;
     case 'freeze': toggleFreeze(); break; case 'back': undoLive(); break;
     case 'welcome': goWelcome(); break; case 'music': toggleMusic(); break;
     case 'play': S.videoPaused = false; sendCmd('play'); updateAudioUi(); break;

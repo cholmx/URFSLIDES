@@ -9,7 +9,7 @@ const mediaFile = (f) => (typeof f === 'string' && FILE_RE.test(f) ? f : '');
 function cleanSlideMedia(m) {
   const file = mediaFile(m && m.file); if (!file) return null;
   const type = /\.(mp4|webm|mov)$/.test(file) ? 'video' : /\.(jpg|png|gif|webp)$/.test(file) ? 'image' : null; if (!type) return null;
-  return { file, type, name: str(m.name, 120), fit: m.fit === 'cover' ? 'cover' : 'contain', loop: !!m.loop, mute: !!m.mute };
+  return { file, type, name: str(m.name, 120), fit: m.fit === 'cover' ? 'cover' : 'contain', loop: !!m.loop, mute: !!m.mute, after: m.after === 'next' ? 'next' : '' };
 }
 function cleanMusic(m) {
   const file = mediaFile(m && m.file); if (!file || !/\.(mp3|m4a|ogg|wav|flac)$/.test(file)) return null;
