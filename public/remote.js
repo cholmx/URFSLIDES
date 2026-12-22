@@ -54,7 +54,7 @@
     const next = el('div', { class: 'card' }, el('div', { class: 'lbl', text: 'Next' }), el('div', { id: 'next', text: nextT || '—' }));
     const L2 = L.mode;
     main.replaceChildren(now, next,
-      el('div', { class: 'big' }, el('button', { class: 'b', html: ICON.prev, 'aria-label': 'Previous', onclick: () => send({ action: 'prev' }) }), el('button', { class: 'b next', html: ICON.next + ' Next', onclick: () => send({ action: 'next' }) })),
+      el('div', { class: 'big' }, el('button', { class: 'b', html: ICON.prev + ' Prev', 'aria-label': 'Previous slide', onclick: () => send({ action: 'prev' }) }), el('button', { class: 'b next', html: ICON.next + ' Next', onclick: () => send({ action: 'next' }) })),
       el('div', { class: 'row4' },
         el('button', { class: 'b' + (L2 === 'blank' ? ' on' : ''), text: 'Blank', onclick: () => send({ action: 'blank' }) }),
         el('button', { class: 'b' + (L2 === 'clear' ? ' on' : ''), text: 'Clear', onclick: () => send({ action: 'clear' }) }),

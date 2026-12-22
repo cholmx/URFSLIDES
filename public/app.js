@@ -300,11 +300,21 @@ function renderCenter() {
   S.view = 'home'; renderHome();
 }
 
+/** First-run guide: three steps, in the order people actually need them. */
+function gettingStarted() {
+  const step = (n, title, text, btn, fn, done) => h('div', { class: 'gstep' + (done ? ' done' : '') }, h('div', { class: 'gnum', text: done ? '✓' : String(n) }),
+    h('div', { class: 'gtxt' }, h('b', { text: title }), h('div', { class: 'sub', text })), h('button', { class: 'btn small' + (done ? '' : ' primary'), text: btn, onclick: fn }));
+  return h('div', { class: 'card gs' }, h('h3', { text: 'Welcome — let’s get you ready for Sunday' }),
+    step(1, 'Add your songs', 'Paste lyrics one song at a time, or import many files at once.', S.songs.length ? 'Add more' : 'Add songs', () => { S.view = 'songs'; renderMain(); }, S.songs.length > 0),
+    step(2, 'Connect the projector', 'Plug it in, then choose which screen shows the slides.', 'Set up displays', showDisplays, false),
+    step(3, 'Build your first service', 'Pick songs, scripture and announcements in the order you’ll use them.', 'New service', newServiceDialog, false));
+}
 function renderHome() {
   const tile = (icon, label, fn) => h('button', { class: 'tile', onclick: fn }, h('span', { class: 'big', text: icon }), label);
   const banner = S.conflict ? conflictBanner() : null;
   $main.replaceChildren(...[
     banner,
+    !S.services.length ? gettingStarted() : null,
     h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
