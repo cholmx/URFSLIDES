@@ -177,15 +177,18 @@ export function fontCss(key) {
 export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, size: 0, margin: 6 };
 const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
 export const PRESET_THEMES = [
-  mk('midnight', 'Midnight', {}),
-  mk('sunrise', 'Sunrise', { c1: '#7a1f3d', c2: '#e8743b', angle: 150 }),
-  mk('forest', 'Forest', { c1: '#0d2b1f', c2: '#2f6b4f', angle: 160 }),
-  mk('royal', 'Royal', { c1: '#1d1146', c2: '#5b3fb5', angle: 135 }),
-  mk('slate', 'Slate', { type: 'solid', c1: '#26282d', c2: '#26282d', weight: 600 }),
-  mk('black', 'Pure Black', { type: 'solid', c1: '#000000', c2: '#000000', weight: 700 }),
-  mk('paper', 'Paper', { type: 'solid', c1: '#f6f3ec', c2: '#f6f3ec', color: '#1c1b19', font: 'serif', shadow: false, weight: 600 }),
-  mk('lyrics', 'Lower Left', { type: 'solid', c1: '#101114', c2: '#101114', align: 'left', valign: 'bottom', font: 'light', weight: 600, margin: 8 }),
+  mk('midnight', 'Standard', {}),
+  mk('sunrise', 'Bold Caps', { uppercase: true, weight: 800 }),
+  mk('forest', 'Classic', { font: 'serif', weight: 500 }),
+  mk('royal', 'Gold', { color: '#ffd60a', weight: 700 }),
+  mk('slate', 'Large & Bold', { weight: 800, margin: 4 }),
+  mk('black', 'Light', { font: 'light', weight: 500 }),
+  mk('paper', 'Dark text', { color: '#1c1b19', shadow: false, weight: 600 }),
+  mk('lyrics', 'Lower Left', { align: 'left', valign: 'bottom', font: 'light', weight: 600, margin: 8 }),
 ];
+/** Themes only describe the words. The picture behind them is chosen per slide, and is plain black until then. */
+export const NO_BACKGROUND = { type: 'solid', c1: '#000000', c2: '#000000', image: '', video: '', dim: 0 };
+export const textOnly = (t) => ({ ...t, ...NO_BACKGROUND });
 export const DEFAULT_THEME_ID = 'preset:midnight';
 export const DEFAULT_THEME = PRESET_THEMES[0];
 

@@ -1,7 +1,7 @@
 import { qrSvg } from '/qr.mjs';
 import { parsePptx } from '/pptx.mjs';
 import { parseSongText } from '/songimport.mjs';
-import { SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? await (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -123,7 +123,7 @@ const themeById = (id) => effPresets().find((p) => p.id === id) || customThemes(
 function resolveTheme(g, s) {
   const own = s && s.theme && themeById(s.theme); // a slide's own theme beats its item's
   const t = own || (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME;
-  const base = g && g.size && !own ? { ...t, size: g.size } : t;
+  const base = textOnly(g && g.size && !own ? { ...t, size: g.size } : t); // themes are text only; the background comes from the slide's own look
   return s && s.look && Object.keys(s.look).length ? { ...base, ...s.look } : base; // an item's own text size beats its theme's (a slide's own beats both)
 }
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s.endsWith('Z') ? '' : 'Z')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
@@ -347,21 +347,18 @@ function lookLine(g) {
 }
 function renderItem() {
   const g = curGroup(); const t = GROUP_TYPES[g.type];
-  const notes = h('textarea', { class: 'notes', placeholder: 'Operator notes (never shown on any output)…', rows: 1, value: g.notes || '', onchange: (e) => { g.notes = e.target.value; touch(); } });
   const grid = h('div', { class: 'grid' });
   g.slides.forEach((s, i) => grid.append(slideCard(g, s, i)));
   grid.append(h('div', { class: 'slide add', onclick: () => editSlide(g, null) }, h('div', { class: 'sh' }, h('span', { class: 'lab', text: '.' })), h('div', { class: 'thumb' }, icon('plus'), 'Add slide')));
   $main.replaceChildren(...[
     S.conflict ? conflictBanner() : null,
     h('div', { class: 'view-head' },
-      h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
-      h('span', { class: 'sub', text: t.label }),
-      h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
+      h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label)),
     pruneBar(h('div', { class: 'itembar' },
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
     h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
-    selectionBar(g), g.slides.length > 1 && !S.sel.size && h('div', { class: 'sub', style: 'margin:-4px 0 10px', text: 'Tip: double-click a slide to edit it. Ctrl/Cmd-click (or Shift-click) several slides to give them a theme together.' }),
-    notes, grid].filter(Boolean));
+    selectionBar(g),
+    grid].filter(Boolean));
   fitAll();
 }
 
@@ -837,10 +834,10 @@ async function editSlide(g, s) {
     const aligns = [['left', '⇤', 'Align left'], ['center', '↔', 'Centre'], ['right', '⇥', 'Align right']].map(([v, l, t]) => tb(l, t, () => set('align', v), () => eff().align === v));
     const valigns = [['top', '⤒', 'Text at the top'], ['middle', '↕', 'Text in the middle'], ['bottom', '⤓', 'Text at the bottom']].map(([v, l, t]) => tb(l, t, () => set('valign', v), () => eff().valign === v));
     const refreshTb = () => { for (const b of [bold, ital, caps, ...aligns, ...valigns]) b.classList.toggle('on', !!b._on()); };
-    const bgSel = h('select', { title: 'Background' }, [['', 'Background: same as theme'], ['solid', 'A colour'], ['image', 'A picture'], ['video', 'A video']].map(([v, l]) => h('option', { value: v, text: l, selected: (look.type || '') === v })));
+    const bgSel = h('select', { title: 'Background' }, [['', 'Background: plain black'], ['solid', 'A colour'], ['image', 'A picture'], ['video', 'A video']].map(([v, l]) => h('option', { value: v, text: l, selected: (look.type || '') === v })));
     const bgColor = h('input', { type: 'color', title: 'Background colour', value: look.c1 || eff().c1, oninput: (e) => { look.c1 = look.c2 = e.target.value; redraw(); } });
-    const bgPic = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { look.type = 'image'; look.image = m.file; bgPic.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.image) || {}).name || 'Choose picture…');
-    const bgVid = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); look.type = 'video'; look.video = m.file; bgVid.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.video) || {}).name || 'Choose video…');
+    const bgPic = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { look.type = 'image'; look.image = m.file; if (look.dim == null) { look.dim = 35; dim.value = 35; } bgPic.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.image) || {}).name || 'Choose picture…');
+    const bgVid = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); look.type = 'video'; look.video = m.file; if (look.dim == null) { look.dim = 35; dim.value = 35; } bgVid.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.video) || {}).name || 'Choose video…');
     const dim = h('input', { type: 'range', min: 0, max: 85, value: eff().dim, title: 'Darken the background so the text stays readable', oninput: (e) => { look.dim = Number(e.target.value); redraw(); } });
     const bgRow = h('div', { class: 'sled-bg' }, bgSel, bgColor, bgPic, bgVid, h('label', { class: 'sub' }, 'Darken ', dim));
     function sync() { const v = bgSel.value; bgColor.style.display = v === 'solid' ? '' : 'none'; bgPic.style.display = v === 'image' ? '' : 'none'; bgVid.style.display = v === 'video' ? '' : 'none'; dim.parentElement.style.display = v === 'image' || v === 'video' ? '' : 'none'; refreshTb(); }
@@ -914,7 +911,8 @@ async function removeFont(f) {
 function themePreview(t, text = 'Amazing grace\nhow sweet the sound') {
   const txt = h('div', { class: 'txt', text }); const box = h('div', { class: 'box' }, txt);
   const el = h('div', { class: 'screen tprev' }, box);
-  applyTheme(el, box, txt, t, { video: true });
+  const dark = /^#?(1|2|3)/i.test(String((t && t.color) || '#fff').replace('#', ''));
+  applyTheme(el, box, txt, { ...textOnly(t), c1: dark ? '#f2f2f7' : '#1c1c1e', c2: dark ? '#f2f2f7' : '#1c1c1e' }, { video: true });
   return el;
 }
 function themeCard(t, { selected, onclick, badge } = {}) {
@@ -962,10 +960,10 @@ function renderThemes() {
   const def = S.church.defaultTheme;
   $main.replaceChildren(
     h('div', { class: 'view-head' }, h('h2', { text: 'Themes' }), h('button', { class: 'btn primary', onclick: () => themeEditor(null) }, icon('plus'), 'New theme')),
-    h('div', { class: 'sub', style: 'margin:-8px 0 18px', text: 'A theme controls the look of every slide. Set one as the church default, then override it for a service or a single item.' }),
+    h('div', { class: 'sub', style: 'margin:-8px 0 18px', text: 'A theme is how the words look: font, size, colour and position. Set one as the default, then choose a different one for an item or a slide. Backgrounds are added to slides separately.' }),
     h('h3', { class: 'section', style: 'margin-top:8px', text: 'Presets' }),
     h('div', { class: 'tgrid' }, effPresets().filter((p) => !p.hidden).map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) }))),
-    S.themes.some((x) => x.base) ? h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn small', text: 'Restore the original presets', onclick: restorePresets })) : null,
+    ...(S.themes.some((x) => x.base) ? [h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn small', text: 'Restore the original presets', onclick: restorePresets }))] : []),
     h('h3', { class: 'section', text: 'Your themes' }),
     customThemes().length ? h('div', { class: 'tgrid' }, customThemes().map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) })))
       : h('div', { class: 'empty', text: 'No custom themes yet. Choose New theme, or click any theme to edit or delete it.' }),
@@ -985,7 +983,7 @@ async function themeEditor(base) {
   const t = { ...THEME_BASE, ...(base || {}) };
   if (!base) t.name = 'My theme';
   const prev = themePreview(t, 'Amazing grace\nhow sweet the sound\nThat saved a wretch like me');
-  const redraw = () => { applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), t, { video: true }); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
+  const redraw = () => { const dk = /^#?[123]/.test(String(t.color || '#fff').replace('#', '')); applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), { ...textOnly(t), c1: dk ? '#f2f2f7' : '#1c1c1e', c2: dk ? '#f2f2f7' : '#1c1c1e' }, { video: true }); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
   const bind = (key, el, parse = (v) => v) => { el.addEventListener('input', () => { t[key] = parse(el.type === 'checkbox' ? el.checked : el.value); redraw(); sync(); }); return el; };
   const name = h('input', { type: 'text', value: t.name, oninput: (e) => { t.name = e.target.value; } });
   const type = bind('type', h('select', {}, h('option', { value: 'gradient', text: 'Gradient', selected: t.type === 'gradient' }), h('option', { value: 'solid', text: 'Solid color', selected: t.type === 'solid' }), h('option', { value: 'image', text: 'Picture', selected: t.type === 'image' }), h('option', { value: 'video', text: 'Video (MP4, loops)', selected: t.type === 'video' })));
