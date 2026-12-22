@@ -245,7 +245,7 @@ export function fitSlide(box, txt, slide, opts = {}) {
   txt.textContent = (slide && slide.text) || '';
   txt.dataset.size = String((slide && slide.size) || txt.dataset.base || 0); // a slide's own size wins over its theme's
   if (ref) {
-    ref.textContent = (slide && slide.ref) || ''; ref.style.display = ref.textContent ? '' : 'none';
+    ref.textContent = slide && slide.ref ? (slide.kind === 'quote' ? '— ' + slide.ref : slide.ref) : ''; ref.style.display = ref.textContent ? '' : 'none';
     if (ref.textContent) ref.style.fontSize = Math.max(4, box.clientHeight * 0.075) + 'px';
   }
   const reserve = ref && ref.textContent ? Math.ceil(ref.offsetHeight + parseFloat(getComputedStyle(ref).marginTop || 0)) : 0;

@@ -739,10 +739,10 @@ async function addItemDialog() {
   const choice = (type, intro) => h('button', { class: 'btn choice', onclick: (e) => {
     e.target.closest('dialog').close();
     const t = GROUP_TYPES[type];
-    const g = { id: uid(), type, title: t.label, notes: '', slides: [{ id: uid(), kind: '', label: '', text: type === 'welcome' ? 'Welcome' : '' }] };
+    const g = { id: uid(), type, title: t.label, notes: '', slides: type === 'sermon' ? [] : [{ id: uid(), kind: '', label: '', text: type === 'welcome' ? 'Welcome' : '' }] };
     if (type === 'looping') g.loop = { on: true, seconds: 8 };
     if (type === 'countdown') g.countdown = { mode: 'time', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: 'Service starts in', zero: 'welcome' };
-    S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type !== 'welcome' && type !== 'countdown') editSlide(g, g.slides[0]);
+    S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type === 'sermon') editSlide(g, null); else if (type !== 'welcome' && type !== 'countdown') editSlide(g, g.slides[0]);
   } }, h('span', { class: 'gdot', style: `background:${GROUP_TYPES[type].color}` }), h('span', {}, h('b', { text: GROUP_TYPES[type].label }), h('div', { class: 'sub', text: intro })));
   modal('Add item', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' },
     h('div', { class: 'sub', text: 'Add a song from your library' }), q, pick,
@@ -750,9 +750,26 @@ async function addItemDialog() {
     h('div', { class: 'choices' }, choice('sermon', 'Scripture, quotes and talking points'), choice('looping', 'Slides that rotate by themselves, like a pre-service loop'), choice('announcements', 'Event and news slides, with optional dates'), choice('countdown', 'A big timer before the service starts'), choice('welcome', 'A greeting screen to rest on'))), [{ label: 'Close', value: null }]);
 }
 
+/** Step one when adding a slide to a non-song item: what kind of slide is it? */
+async function pickSlideType() {
+  let chosen = null;
+  const card = (k, icn, title, text) => h('button', { class: 'choice', type: 'button', onclick: (e) => { chosen = k; e.target.closest('dialog').close(); } }, h('b', { text: title }), h('span', { class: 'sub', text }));
+  await modal('What kind of slide?', h('div', { class: 'choices' },
+    card('plain', 'text', 'Plain', 'Just text'),
+    card('scripture', 'book', 'Scripture', 'Text with a reference, like John 3:16'),
+    card('quote', 'quote', 'Quote', 'Text with who said it'),
+    card('media', 'image', 'Photo or video', 'Pictures or videos from your Media library')), [{ label: 'Cancel', value: null }]);
+  return chosen;
+}
 async function editSlide(g, s) {
   const isNew = !s;
-  const slide = s || { id: uid(), kind: '', label: '', text: '', ref: '' };
+  if (isNew && g.type !== 'song') {
+    const k = await pickSlideType(); if (!k) return;
+    if (k === 'media') return addMediaSlides(g);
+    s = null; var presetKind = k === 'plain' ? '' : k; // eslint-disable-line no-var
+  }
+  const slide = s || { id: uid(), kind: typeof presetKind === 'string' ? presetKind : '', label: '', text: '', ref: '' };
+  if (slide.kind === 'point') slide.kind = ''; // the old "Point" type is just plain text
   let body, apply;
   if (slide.media) {
     const m = slide.media;
@@ -765,20 +782,25 @@ async function editSlide(g, s) {
       m.type === 'video' && h('label', { class: 'f' }, 'When the video ends', after));
     apply = () => { slide.label = label.value.trim(); m.fit = fit.value; m.loop = loop.checked; m.mute = mute.checked; m.after = loop.checked ? '' : after.value; };
   } else {
-    const kinds = g.type === 'song' ? Object.entries(SECTION_KINDS).map(([k, v]) => [k, v.label]) : [['', 'Plain'], ['point', 'Point'], ['scripture', 'Scripture'], ['quote', 'Quote']];
+    const kinds = g.type === 'song' ? Object.entries(SECTION_KINDS).map(([k, v]) => [k, v.label]) : [['', 'Plain — just text'], ['scripture', 'Scripture — with a reference'], ['quote', 'Quote — with who said it']];
     const kind = h('select', {}, kinds.map(([k, l]) => h('option', { value: k, text: l, selected: slide.kind === k })));
     const label = h('input', { type: 'text', value: slide.label, placeholder: g.type === 'song' ? 'e.g. Verse 1' : 'Optional label (operator only)' });
-    const ref = h('input', { type: 'text', value: slide.ref || '', placeholder: 'Reference or attribution, e.g. John 3:16 (WEB) — shown below the text' });
+    const ref = h('input', { type: 'text', value: slide.ref || '' });
+    const refLbl = h('span', {}), refRow = h('label', { class: 'f' }, refLbl, ref);
+    const syncRef = () => { const k = kind.value; refRow.style.display = g.type !== 'song' && k === '' ? 'none' : ''; refLbl.textContent = g.type === 'song' ? 'Credit line (copyright / CCLI, optional)' : k === 'quote' ? 'Who said it' : 'Reference'; ref.placeholder = g.type === 'song' ? '' : k === 'quote' ? 'e.g. C.S. Lewis' : 'e.g. John 3:16 (WEB)'; redraw && redraw(); };
+    kind.addEventListener('change', syncRef);
     const themeSel = h('select', {}, h('option', { value: '', text: 'Same as the item' }), ...allThemes().map((t) => h('option', { value: t.id, text: t.name, selected: slide.theme === t.id })));
     const look = { ...(slide.look || {}) }; let sz = slide.size || 0;
     const eff = () => ({ ...resolveTheme(g, { theme: themeSel.value }), ...look });
     const txt = h('div', { class: 'txt', 'data-ph': 'Click here and type…' }); txt.textContent = slide.text || '';
     try { txt.contentEditable = 'plaintext-only'; if (txt.contentEditable !== 'plaintext-only') txt.contentEditable = 'true'; } catch { txt.contentEditable = 'true'; }
     txt.spellcheck = true;
-    const box = h('div', { class: 'box' }, txt); const prev = h('div', { class: 'screen tprev sled-prev' }, box);
+    const refEl = h('div', { class: 'ref' }); const box = h('div', { class: 'box' }, txt, refEl); const prev = h('div', { class: 'screen tprev sled-prev' }, box);
+    const fit = () => { const kv = kind.value, rv = ref.value.trim(); refEl.textContent = rv ? (kv === 'quote' ? '— ' + rv : rv) : ''; refEl.style.display = refEl.textContent ? '' : 'none'; if (refEl.textContent) refEl.style.fontSize = Math.max(4, box.clientHeight * 0.075) + 'px'; const reserve = refEl.textContent ? Math.ceil(refEl.offsetHeight + parseFloat(getComputedStyle(refEl).marginTop || 0)) : 0; fitText(box, txt, { reserve }); };
+    ref.addEventListener('input', fit);
     const getText = () => (txt.querySelector('div,br') ? txt.innerText : txt.textContent);
-    const redraw = () => { const t = eff(); applyTheme(prev, box, txt, t, { video: true }); txt.dataset.size = String(sz || t.size || 0); fitText(box, txt, { min: 6, max: 400 }); sync(); };
-    txt.addEventListener('input', () => fitText(box, txt, { min: 6, max: 400 }));
+    const redraw = () => { const t = eff(); applyTheme(prev, box, txt, t, { video: true }); txt.dataset.size = String(sz || t.size || 0); fit(); sync(); };
+    txt.addEventListener('input', () => fit());
     txt.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });
     // toolbar
     const set = (k, v) => { if (v === '' || v === undefined) delete look[k]; else look[k] = v; redraw(); };
@@ -811,11 +833,11 @@ async function editSlide(g, s) {
       h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use the bar below to change how it looks — only this slide changes.' })),
       bar, bgRow,
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label (operator only)', label)),
-      h('label', { class: 'f' }, g.type === 'song' ? 'Credit line (copyright / CCLI, optional)' : 'Reference line (optional)', ref),
+      refRow,
       h('label', { class: 'f' }, 'Theme for this slide', themeSel));
-    showSz();
+    showSz(); syncRef();
     requestAnimationFrame(() => { redraw(); requestAnimationFrame(() => { redraw(); txt.focus(); }); });
-    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: ref.value.trim(), size: sz, look: { ...look } }); };
+    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type !== 'song' && kind.value === '' ? '' : ref.value.trim(), size: sz, look: { ...look } }); };
   }
   if (['looping', 'announcements'].includes(g.type)) {
     const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
