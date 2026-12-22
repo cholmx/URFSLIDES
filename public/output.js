@@ -65,17 +65,28 @@ function placeBox(layer, box) {
   Object.assign(box.style, { width: cfg.width + '%', height: cfg.band + '%', justifyContent: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[cfg.pos],
     marginTop: cfg.pos === 'top' ? H * cfg.inset / 100 + 'px' : '0', marginBottom: cfg.pos === 'bottom' ? H * cfg.inset / 100 + 'px' : '0' });
 }
-let cdTarget = null, cdInfo = null;
+let cdTarget = null, cdInfo = null, cdTheme = null, cdHide = 0;
 const cdEl = document.getElementById('cd');
 function tickCd() {
   const left = cdTarget == null ? null : cdTarget - performance.now();
   const show = left != null && cdInfo;
   const text = show ? fmtCountdown(left) : '';
   if (cfg.kind === 'stage') { const l = document.getElementById('mcd'); if (l) l.textContent = show ? (cdInfo.label ? cdInfo.label + ' ' : '') + text : ''; cdEl.style.display = 'none'; return; }
-  if (!show) { cdEl.style.display = 'none'; return; }
-  cdEl.className = cdInfo.style === 'center' ? 'center' : 'corner';
-  cdEl.innerHTML = ''; if (cdInfo.label) { const s = document.createElement('small'); s.textContent = cdInfo.label; cdEl.append(s); }
-  cdEl.append(document.createTextNode(text)); cdEl.style.display = 'block';
+  if (!show) { cdEl.classList.remove('vis'); clearTimeout(cdHide); cdHide = setTimeout(() => { if (!cdEl.classList.contains('vis')) cdEl.style.display = 'none'; }, 550); return; }
+  clearTimeout(cdHide);
+  const secs = Math.max(0, Math.ceil(left / 1000));
+  cdEl.className = (cdInfo.style === 'center' ? 'center' : 'corner') + (secs <= 10 && secs > 0 ? ' hurry' : '') + (cdEl.classList.contains('vis') ? ' vis' : '');
+  const c = themeCss(cdTheme || THEME_BASE); // follow the slide's theme: its font and text color
+  cdEl.style.fontFamily = c.fontFamily; cdEl.style.color = c.color;
+  const key = (cdInfo.label || '') + '|' + text.length;
+  if (cdEl.dataset.k !== key) { // rebuild only when the shape changes; otherwise just update the digits
+    cdEl.dataset.k = key; cdEl.replaceChildren();
+    if (cdInfo.label) { const l = document.createElement('span'); l.className = 'lab'; l.textContent = cdInfo.label; cdEl.append(l); }
+    const d = document.createElement('span'); d.className = 'dig'; cdEl.append(d);
+  }
+  const dig = cdEl.querySelector('.dig'); dig.replaceChildren();
+  for (const ch of text) { const n = document.createElement(ch === ':' ? 'i' : 'b'); n.textContent = ch; dig.append(n); }
+  cdEl.style.display = 'block'; requestAnimationFrame(() => cdEl.classList.add('vis'));
 }
 setInterval(tickCd, 250);
 function renderStage(p) {
@@ -154,7 +165,7 @@ async function render(p) {
   if (cfg.kind === 'stage') { renderStage(p); return; }
   if (p.mix) { mix = { music: p.mix.music ?? 1, video: p.mix.video ?? 1 }; front >= 0 && layers[front].querySelectorAll('video').forEach((v) => { v.volume = Math.min(1, mix.video); }); }
   if (cfg.audio) applyMusic(p.music, p.musicFadeOut); else mix = { music: 0, video: 0 };
-  const t = { ...THEME_BASE, ...(p.theme || {}) };
+  const t = { ...THEME_BASE, ...(p.theme || {}) }; cdTheme = t;
   const next = layers[1 - front], cur = layers[front];
   clearMedia(next);
   const box = next.querySelector('.box'), txt = next.querySelector('.txt');

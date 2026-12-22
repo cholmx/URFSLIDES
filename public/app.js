@@ -114,8 +114,11 @@ async function promptText(title, label, value = '') {
 // ---------- helpers ----------
 const groupById = (id) => S.svc && S.svc.groups.find((g) => g.id === id);
 const curGroup = () => groupById(S.itemId);
-const allThemes = () => [...PRESET_THEMES, ...S.themes];
-const themeById = (id) => resolveThemeById(id, S.themes);
+// Built-in presets can be edited or deleted like any theme: that is stored as an override theme with `base` = the preset's id.
+const effPresets = () => PRESET_THEMES.map((p) => { const o = S.themes.find((x) => x.base === p.id); return o ? { ...p, ...o, id: p.id, preset: true, ovId: o.id } : p; });
+const customThemes = () => S.themes.filter((x) => !x.base);
+const allThemes = () => [...effPresets().filter((p) => !p.hidden), ...customThemes()];
+const themeById = (id) => effPresets().find((p) => p.id === id) || customThemes().find((t) => t.id === id) || resolveThemeById(id, []);
 function resolveTheme(g, s) {
   const own = s && s.theme && themeById(s.theme); // a slide's own theme beats its item's
   const t = own || (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME;
@@ -762,16 +765,22 @@ function pickTheme(g, slides = null) {
   fitPreviews();
 }
 
+async function restorePresets() {
+  if (!(await confirmBox('Bring back every preset exactly as it came, undoing your edits to them?', 'Restore'))) return;
+  for (const o of S.themes.filter((x) => x.base)) { try { await api('/themes/' + o.id.split(':')[1], { method: 'DELETE' }); } catch (e) { return toast(e.message); } }
+  S.themes = S.themes.filter((x) => !x.base); cache.set('themes', S.themes); renderCenter(); fitPreviews();
+}
 function renderThemes() {
   const def = S.church.defaultTheme;
   $main.replaceChildren(
     h('div', { class: 'view-head' }, h('h2', { text: 'Themes' }), h('button', { class: 'btn primary', onclick: () => themeEditor(null) }, icon('plus'), 'New theme')),
     h('div', { class: 'sub', style: 'margin:-8px 0 18px', text: 'A theme controls the look of every slide. Set one as the church default, then override it for a service or a single item.' }),
     h('h3', { class: 'section', style: 'margin-top:8px', text: 'Presets' }),
-    h('div', { class: 'tgrid' }, PRESET_THEMES.map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) }))),
+    h('div', { class: 'tgrid' }, effPresets().filter((p) => !p.hidden).map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) }))),
+    S.themes.some((x) => x.base) && h('div', { style: 'margin-top:10px' }, h('button', { class: 'btn small', text: 'Restore the original presets', onclick: restorePresets })),
     h('h3', { class: 'section', text: 'Your themes' }),
-    S.themes.length ? h('div', { class: 'tgrid' }, S.themes.map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) })))
-      : h('div', { class: 'empty', text: 'No custom themes yet. Open a preset to make your own version.' }),
+    customThemes().length ? h('div', { class: 'tgrid' }, customThemes().map((t) => themeCard(t, { badge: def === t.id ? 'Default' : '', onclick: () => themeEditor(t) })))
+      : h('div', { class: 'empty', text: 'No custom themes yet. Choose New theme, or click any theme to edit or delete it.' }),
     h('div', { class: 'view-head', style: 'margin-top:34px;margin-bottom:10px' }, h('h3', { class: 'section', style: 'margin:0;flex:1', text: 'Fonts' }),
       h('button', { class: 'btn small', onclick: async () => { const f = await importFontDialog(); if (f) renderCenter(); } }, icon('plus'), 'Import from Google Fonts')),
     S.fonts.length ? h('table', { class: 'list' }, h('tbody', {}, S.fonts.map((f) => h('tr', {},
@@ -786,7 +795,7 @@ async function themeEditor(base) {
   const isPreset = !!(base && base.preset);
   const editing = base && !isPreset ? base : null;
   const t = { ...THEME_BASE, ...(base || {}) };
-  if (isPreset || !base) t.name = isPreset ? base.name + ' copy' : 'My theme';
+  if (!base) t.name = 'My theme';
   const prev = themePreview(t, 'Amazing grace\nhow sweet the sound\nThat saved a wretch like me');
   const redraw = () => { applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), t, { video: true }); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
   const bind = (key, el, parse = (v) => v) => { el.addEventListener('input', () => { t[key] = parse(el.type === 'checkbox' ? el.checked : el.value); redraw(); sync(); }); return el; };
@@ -842,6 +851,18 @@ async function themeEditor(base) {
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
       h('div', { class: 'row2' }, h('label', { class: 'chk' }, upper, ' ALL CAPS'), h('label', { class: 'chk' }, shadow, ' Text shadow')), err));
   const buttons = [{ label: 'Close', value: null }];
+  if (isPreset) buttons.unshift({ label: 'Delete', cls: 'danger', action: async () => {
+    if (!(await confirmBox(`Delete “${base.name}”? It disappears from the lists. Anything already using it keeps its look, and you can bring it back with “Restore the original presets”.`))) return false;
+    try { await putOverride({ ...t, hidden: true }); } catch (e) { err.textContent = e.message; return false; }
+    if (S.church.defaultTheme === base.id) { /* the default keeps working: it still resolves, it just isn't offered any more */ }
+    return true;
+  } });
+  async function putOverride(data) {
+    const payload = { ...data, base: base.id }; delete payload.id; delete payload.preset; delete payload.ovId;
+    const saved = base.ovId ? await api('/themes/' + base.ovId.split(':')[1], { method: 'PUT', body: payload }) : await api('/themes', { method: 'POST', body: payload });
+    S.themes = base.ovId ? S.themes.map((x) => (x.id === saved.id ? saved : x)) : [...S.themes, saved]; cache.set('themes', S.themes);
+    return saved;
+  }
   if (editing) buttons.unshift({ label: 'Delete', cls: 'danger', action: async () => {
     if (!(await confirmBox(`Delete the theme “${editing.name}”? Services using it fall back to the church default.`))) return false;
     try { await api('/themes/' + editing.id.split(':')[1], { method: 'DELETE' }); } catch (e) { err.textContent = e.message; return false; }
@@ -856,17 +877,18 @@ async function themeEditor(base) {
     try { await api('/church', { method: 'PUT', body: { defaultTheme: saved.id } }); S.church.defaultTheme = saved.id; const st = cache.get('status'); if (st) { st.church.defaultTheme = saved.id; cache.set('status', st); } } catch (e) { err.textContent = e.message; return false; }
     return saved;
   } });
-  buttons.push({ label: editing ? 'Save' : 'Save as new theme', cls: 'primary', action: async () => (await saveTheme()) || false });
+  buttons.push({ label: editing || isPreset ? 'Save' : 'Save as new theme', cls: 'primary', action: async () => (await saveTheme()) || false });
   async function saveTheme() {
     if (!t.name.trim()) { err.textContent = 'Please name this theme.'; return null; }
     const payload = { ...t }; delete payload.id; delete payload.preset;
     try {
+      if (isPreset) { await putOverride({ ...t, hidden: false }); return { id: base.id }; }
       const saved = editing ? await api('/themes/' + editing.id.split(':')[1], { method: 'PUT', body: payload }) : await api('/themes', { method: 'POST', body: payload });
       S.themes = editing ? S.themes.map((x) => (x.id === saved.id ? saved : x)) : [...S.themes, saved];
       cache.set('themes', S.themes); return saved;
     } catch (e) { err.textContent = e.offline ? 'Themes can be saved when you are back online.' : e.message; return null; }
   }
-  const r = await modal(editing ? 'Edit theme' : isPreset ? 'Customize preset' : 'New theme', body, buttons);
+  const r = await modal(editing || isPreset ? 'Edit theme' : 'New theme', body, buttons);
   if (r !== null) { renderMain(); }
 }
 const redrawAll = () => { renderSide(); renderCenter(); refreshLive(); };
@@ -1345,6 +1367,16 @@ function goWelcome(quiet) {
   if (w) { goLive(w.id, w.slides[0].id); if (S.view === 'item') { S.itemId = w.id; renderSide(); renderCenter(); } }
   else { S.cd = null; clearInterval(S.loopTimer); S.live.mode = 'logo'; publish(); refreshLive(); if (!quiet) toast('No Welcome item in this service — showing the logo'); }
 }
+/** Countdown reached zero and there is no Welcome item: move to the next slide in the service, or just turn the countdown off. */
+function afterCountdown(groupId) {
+  const flat = S.svc && !S.frozen && S.live.mode === 'slide' && S.live.groupId === groupId ? flattenService(S.svc.groups) : null;
+  const last = flat ? flat.map((x) => x.group.id).lastIndexOf(groupId) : -1;
+  const next = last >= 0 ? flat.slice(last + 1).find((x) => !['looping', 'announcements'].includes(x.group.type) || slideActive(x.slide)) : null;
+  if (!next) { publish(); refreshLive(); toast('Countdown finished'); return; } // nothing after it: the countdown simply disappears
+  goLive(next.group.id, next.slide.id);
+  if (S.view === 'item') { S.itemId = next.group.id; renderSide(); renderCenter(); }
+  toast('Countdown finished — next slide');
+}
 function updateLiveCd() {
   const scr = document.getElementById('livescreen'); if (!scr) return;
   let el = document.getElementById('livecd');
@@ -1356,7 +1388,9 @@ setInterval(() => {
   updateLiveCd();
   if (S.cd && Date.now() >= S.cd.target) {
     const cd = S.cd; S.cd = null;
-    if (cd.zero === 'stay') publish(); else { goWelcome(true); toast('Countdown finished — Welcome screen'); }
+    if (cd.zero === 'stay') publish();
+    else if (S.svc && S.svc.groups.some((g) => g.type === 'welcome' && g.slides[0])) { goWelcome(true); toast('Countdown finished — Welcome screen'); }
+    else afterCountdown(cd.groupId);
   }
 }, 500);
 setInterval(() => { if (S.cd && S.live.mode === 'slide' && !S.frozen) publish({ refresh: true }); }, 10000); // keep reconnecting outputs accurate
@@ -1382,7 +1416,7 @@ async function countdownDialog(g) {
   const days = DAYS.map((d, i) => { const b = h('button', { type: 'button', class: 'btn small' + (c.days.includes(i) ? ' primary' : ''), text: d, onclick: () => { c.days = c.days.includes(i) ? c.days.filter((x) => x !== i) : [...c.days, i]; if (!c.days.length) c.days = [i]; days.forEach((x, j) => x.classList.toggle('primary', c.days.includes(j))); } }); return b; });
   const mins = h('input', { type: 'number', min: 0, max: 600, value: c.minutes, style: 'width:90px' }), secs = h('input', { type: 'number', min: 0, max: 59, value: c.seconds, style: 'width:90px' });
   const label = h('input', { type: 'text', value: c.label, placeholder: 'e.g. Service starts in', maxlength: 60 });
-  const zero = h('select', {}, h('option', { value: 'welcome', text: 'Go to the Welcome screen', selected: c.zero !== 'stay' }), h('option', { value: 'stay', text: 'Stay on this slide', selected: c.zero === 'stay' }));
+  const zero = h('select', {}, h('option', { value: 'welcome', text: 'Go to the Welcome screen, or the next slide if there is none', selected: c.zero !== 'stay' }), h('option', { value: 'stay', text: 'Stay on this slide', selected: c.zero === 'stay' }));
   const rowTime = h('div', { class: 'scrip' }, h('label', { class: 'f' }, 'Time of day', time), h('label', { class: 'chk' }, weekly, ' Repeats every week'), h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, days), h('label', { class: 'f' }, 'Date (when not weekly)', date));
   const rowDur = h('div', { class: 'row' }, h('label', { class: 'f' }, 'Minutes', mins), h('label', { class: 'f' }, 'Seconds', secs));
   const sync = () => { rowTime.style.display = mode.value === 'time' ? '' : 'none'; rowDur.style.display = mode.value === 'duration' ? '' : 'none'; days.forEach((b) => { b.style.display = weekly.checked ? '' : 'none'; }); date.parentElement.style.display = weekly.checked ? 'none' : ''; };
@@ -1557,7 +1591,6 @@ async function runChecks() {
   const cds = svc.groups.filter((g) => g.countdown);
   for (const g of cds) {
     if (g.countdown.mode === 'time' && countdownTarget(g.countdown) == null) add('warn', `Countdown in “${itemName(g)}” has no future date`, 'The date has passed. Choose a new date or make it weekly.', { label: 'Edit', run: () => { S.itemId = g.id; S.view = 'item'; renderMain(); countdownDialog(g); } });
-    if (g.countdown.zero !== 'stay' && !welcome) add('warn', `Countdown in “${itemName(g)}” has no Welcome screen to go to`, 'At zero it will show the logo. Add a Welcome item.');
   }
   if (cds.length && !out.some((x) => x.status === 'warn' && x.title.startsWith('Countdown'))) add('ok', 'Countdown looks good', cds.map((g) => itemName(g) + ': next ' + (countdownTarget(g.countdown) ? new Date(countdownTarget(g.countdown)).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'duration')).join(' · '));
   return out;

@@ -22,10 +22,21 @@
   .ref{line-height:1.2}
   .media{position:absolute;inset:0;display:none;background:#000}
   .media img,.media video{width:100%;height:100%;display:block}
-  #cd{position:absolute;display:none;color:#fff;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums;font-weight:700;text-shadow:0 2px 12px rgba(0,0,0,.7);z-index:5;pointer-events:none;text-align:center}
-  #cd.corner{top:3%;right:2.5%;font-size:6.2cqh;background:rgba(0,0,0,.45);padding:.25em .6em;border-radius:.4em;backdrop-filter:blur(6px)}
-  #cd.center{left:0;right:0;top:50%;transform:translateY(-50%);font-size:24cqh;line-height:1}
-  #cd small{display:block;font-size:.2em;font-weight:600;opacity:.85;letter-spacing:.04em;margin-bottom:.15em}
+  #cd{position:absolute;display:none;opacity:0;transition:opacity .5s ease;color:#fff;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums;z-index:5;pointer-events:none;text-align:center;line-height:1}
+  #cd.vis{opacity:1}
+  #cd .lab{display:block;font-size:.17em;font-weight:600;letter-spacing:.32em;text-transform:uppercase;opacity:.78;margin-bottom:.55em;padding-left:.32em}
+  #cd .dig{display:inline-flex;align-items:baseline;justify-content:center;font-weight:200;letter-spacing:-.02em;text-shadow:0 .02em .35em rgba(0,0,0,.45)}
+  #cd .dig b{font-weight:inherit;display:inline-block;min-width:.62em;text-align:center}
+  #cd .dig i{font-style:normal;opacity:.55;padding:0 .04em;position:relative;top:-.04em;animation:cdblink 2s ease-in-out infinite}
+  #cd.hurry .dig{font-weight:300}
+  #cd.hurry .dig b:last-child{animation:cdpulse 1s ease-in-out infinite}
+  @keyframes cdblink{0%,100%{opacity:.7}50%{opacity:.25}}
+  @keyframes cdpulse{0%,100%{transform:scale(1)}50%{transform:scale(1.06)}}
+  #cd.corner{top:3.2%;right:2.6%;padding:.5em .95em .55em;border-radius:.7em;background:rgba(10,12,18,.5);border:1px solid rgba(255,255,255,.14);backdrop-filter:blur(14px) saturate(1.3);box-shadow:0 .4em 1.6em rgba(0,0,0,.35);font-size:5.4cqh}
+  #cd.corner .dig{font-size:1em;font-weight:300}
+  #cd.corner .lab{font-size:.3em;margin-bottom:.35em;letter-spacing:.2em;padding-left:.2em}
+  #cd.center{left:0;right:0;top:50%;transform:translateY(-50%);font-size:26cqh}
+  #cd.center .dig{font-size:1em}
   #frame{container-type:size}
   #hint{position:fixed;bottom:12px;left:0;right:0;text-align:center;color:#d1d5db;font:14px system-ui;cursor:pointer;display:none;text-shadow:0 1px 3px #000}
 </style>
