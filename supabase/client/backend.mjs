@@ -473,7 +473,12 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
       return { ok: true };
     }],
 
-    ['GET', '/services', async () => ok(await sb.from('services').select(SVC_LIST).order('date', { ascending: false }).order('id', { ascending: false })).map((r) => svcRow(r, false))],
+    ['GET', '/services', async () => {
+      const q = (cols) => sb.from('services').select(cols).order('date', { ascending: false }).order('id', { ascending: false });
+      let r = await q(SVC_LIST);
+      if (r.error && /time/i.test(r.error.message || '')) r = await q(SVC_LIST.replace(',time', '')); // the start-time migration hasn't been run yet: still show the app
+      return ok(r).map((x) => svcRow(x, false));
+    }],
     ['POST', '/services', async (_, b) => {
       let groups = [], themeKey = str(b.theme, 40);
       if (b.templateId) {
@@ -492,7 +497,9 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
       return made;
     }],
     ['PATCH', '/services/:id', async ({ id }, b) => {
-      const cur = ok(await sb.from('services').select('title,date,time').eq('id', Number(id)).maybeSingle());
+      const q = await sb.from('services').select('title,date,time').eq('id', Number(id)).maybeSingle();
+      if (q.error && /time/i.test(q.error.message || '')) throw fail('Start times need one more database update. Run the newest migration (supabase/migrations/20260105000000_service_time.sql), then try again.', 400);
+      const cur = ok(q);
       if (!cur) throw fail('No such service', 404);
       const row = { title: b.title === undefined ? cur.title : str(b.title) || cur.title, date: b.date === undefined ? cur.date : str(b.date, 10), time: b.time === undefined ? cur.time : cleanTime(b.time), updated_at: new Date().toISOString() };
       ok(await sb.from('services').update(row).eq('id', Number(id)));
