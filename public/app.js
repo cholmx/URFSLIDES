@@ -274,6 +274,7 @@ function renderSide() {
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
       h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
     h('div', { class: 'nextline', id: 'nextline' }),
+    msgBox(),
     h('div', { class: 'audio' },
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
       h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
@@ -1103,8 +1104,25 @@ function payload() {
     slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', media: cur.slide.media || null, size: cur.slide.size || 0 } : null,
     next: nxt ? { text: nxt.slide.text || (nxt.slide.media ? (nxt.slide.media.name || 'Media') : '') } : null,
     music: S.music ? { file: S.music.file, name: S.music.name || '', volume: S.music.volume, fadeIn: S.music.fadeIn, fadeOut: S.music.fadeOut } : null, musicFadeOut: S.lastFadeOut, mix: S.mix,
+    alert: S.alert ? { text: S.alert } : null,
     cd: S.cd ? { remaining: Math.max(0, S.cd.target - Date.now()), style: S.cd.style, label: S.cd.label } : null,
     ref: S.svc && cur ? { serviceId: S.svc.id, groupId: cur.group.id, slideId: cur.slide.id } : null };
+}
+/** A message across the bottom of every screen (and the top of the stage display), e.g. a nursery alert. */
+function msgBox() {
+  const inp = h('input', { type: 'text', id: 'msgIn', maxlength: 140, placeholder: 'Message to the screens (e.g. Nursery: room 3)…', value: S.alert || '' });
+  const send = () => { const v = inp.value.trim(); if (!v) return; setAlert(v); };
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') send(); });
+  const dur = h('select', { id: 'msgDur', title: 'How long the message stays up' }, [[0, 'Until hidden'], [10, '10 s'], [30, '30 s'], [60, '1 min']].map(([v, l]) => h('option', { value: v, text: l })));
+  return h('div', { class: 'msgbox' }, inp, h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small primary', id: 'msgSend', text: 'Show message', onclick: send }), dur, h('button', { class: 'btn small', id: 'msgHide', text: 'Hide', onclick: () => setAlert('') })));
+}
+let alertTimer = null;
+function setAlert(text) {
+  S.alert = text || ''; clearTimeout(alertTimer);
+  const sec = Number(document.getElementById('msgDur') && document.getElementById('msgDur').value) || 0;
+  if (text && sec) alertTimer = setTimeout(() => setAlert(''), sec * 1000);
+  const b = document.getElementById('msgHide'); if (b) b.classList.toggle('active', !!text);
+  publish({ force: true });
 }
 function publish({ force, refresh } = {}) {
   if (S.frozen && !force) return;

@@ -396,3 +396,7 @@ input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
 .tbsep{width:1px;height:22px;background:var(--line);margin:0 2px}.tbsize{display:flex;align-items:center;gap:6px;margin-left:auto}
 .sled{width:min(640px,88vw)}
 .sled-prev .txt:empty::before{font-size:.3em}
+
+.msgbox{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.msgbox input{width:100%;font-size:13px}
+.msgbox .btn.active{background:#ff9f0a;color:#000}

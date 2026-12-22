@@ -138,7 +138,11 @@ export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) 
   if (pct) { const screen = (box.parentElement && box.parentElement.clientHeight) || box.clientHeight / 0.84; max = Math.max(min, Math.round(screen * pct / 100)); }
   const prevWrap = textEl.style.overflowWrap;
   textEl.style.overflowWrap = 'normal'; // so a long word shrinks the text instead of breaking mid-word
-  const fits = () => textEl.scrollHeight <= h && textEl.scrollWidth <= w;
+  const rng = document.createRange();
+  const fits = () => { // also measure the widest line itself: with a box-wide element scrollWidth never shows a word that only just fits
+    if (textEl.scrollHeight > h || textEl.scrollWidth > w) return false;
+    rng.selectNodeContents(textEl); return rng.getBoundingClientRect().width <= w - 2;
+  };
   let lo = min, hi = Math.min(max, h);
   textEl.style.fontSize = hi + 'px';
   if (!fits()) {

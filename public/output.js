@@ -149,7 +149,13 @@ function showMedia(layer, m) {
   return el;
 }
 
+function applyAlert(a) {
+  const el = document.getElementById('alert'); if (!el) return;
+  document.body.classList.toggle('stage', cfg.kind === 'stage');
+  if (a && a.text) { el.firstChild.textContent = a.text; el.classList.add('on'); } else el.classList.remove('on');
+}
 async function render(p) {
+  applyAlert(p.alert);
   if (p.refresh && last) { // timer top-up only: don't redraw the slide
     if (p.cd && p.mode === 'slide') { cdTarget = performance.now() + p.cd.remaining; cdInfo = p.cd; tickCd(); }
     return;
