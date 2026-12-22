@@ -324,8 +324,14 @@ export function slideWindowLabel(s, today = dateKey()) {
  * (a one-off date that has already passed). "duration" counts from `now`; "time" targets the next
  * occurrence of HH:MM — on the chosen weekdays when weekly, otherwise on a given date.
  */
-export function countdownTarget(cd, now = Date.now()) {
+export function countdownTarget(cd, now = Date.now(), svc = null) {
   if (!cd) return null;
+  if (cd.mode === 'service') { // the start time set for the service on the Services list
+    if (!svc || !/^\d\d:\d\d$/.test(svc.time || '')) return null;
+    const [hh, mm] = svc.time.split(':').map(Number);
+    if (svc.date) { const [y, m, d] = svc.date.split('-').map(Number); const t = new Date(y, m - 1, d, hh, mm, 0, 0).getTime(); return t > now ? t : null; }
+    const b = new Date(now), t = new Date(b.getFullYear(), b.getMonth(), b.getDate(), hh, mm, 0, 0).getTime(); return t > now ? t : null;
+  }
   if (cd.mode === 'duration') return now + ((cd.minutes || 0) * 60 + (cd.seconds || 0)) * 1000;
   const [hh, mm] = String(cd.time || '10:00').split(':').map(Number);
   const base = new Date(now);

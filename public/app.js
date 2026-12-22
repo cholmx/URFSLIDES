@@ -318,10 +318,11 @@ function renderHome() {
       S.user.isAdmin && tile('👥', 'Team', showTeam))),
     h('h3', { class: 'section', text: 'Services' }),
     S.services.length ? h('table', { class: 'list' },
-      h('thead', {}, h('tr', {}, ['Date', 'Name', 'Last modified', '', ''].map((t) => h('th', { text: t })))),
+      h('thead', {}, h('tr', {}, ['Date', 'Time', 'Name', 'Last modified', '', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, S.services.map((s) => h('tr', { class: 'row', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } },
-        h('td', { text: s.date || '—' }), h('td', {}, h('b', { text: s.title }), S.svc && S.svc.id === s.id && h('span', { class: 'sub', text: '  (open)' })),
+        h('td', { text: s.date || '—' }), h('td', { text: fmtClock(s.time) }), h('td', {}, h('b', { text: s.title }), S.svc && S.svc.id === s.id && h('span', { class: 'sub', text: '  (open)' })),
         h('td', { class: 'sub', text: fmtDate(s.updatedAt) }),
+        h('td', {}, h('button', { class: 'btn small', title: 'Change the name, date or start time', text: 'Edit', onclick: (e) => { e.stopPropagation(); editServiceDetails(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Duplicate', text: '⧉', onclick: (e) => { e.stopPropagation(); duplicateService(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: (e) => { e.stopPropagation(); deleteService(s); } })))))
     ) : h('div', { class: 'empty', text: 'No services yet. Create one to get started.' })].filter(Boolean));
@@ -703,6 +704,7 @@ async function newServiceDialog() {
   const title = h('input', { type: 'text', value: 'Sunday Service' });
   const next = new Date(); next.setDate(next.getDate() + ((7 - next.getDay()) % 7 || 7));
   const date = h('input', { type: 'date', value: next.toISOString().slice(0, 10) });
+  const time = h('input', { type: 'time', value: '10:00' });
   let templates = []; try { templates = await api('/templates'); } catch { /* offline: no templates */ }
   const copy = h('select', {}, h('option', { value: '', text: 'Start empty' }), templates.length ? h('optgroup', { label: 'Templates' }, ...templates.map((t) => h('option', { value: 't' + t.id, text: `${t.name} (${t.items} item${t.items === 1 ? '' : 's'})` }))) : null, h('optgroup', { label: 'Copy a service' }, ...S.services.map((s) => h('option', { value: s.id, text: `Copy of “${s.title}”${s.date ? ' (' + s.date + ')' : ''}` }))));
   const del = h('button', { class: 'btn small danger hidden', type: 'button', text: 'Delete this template', onclick: async () => {
@@ -710,10 +712,10 @@ async function newServiceDialog() {
     await api('/templates/' + id, { method: 'DELETE' }); copy.querySelector(`option[value="t${id}"]`).remove(); copy.value = ''; del.classList.add('hidden');
   } });
   copy.addEventListener('change', () => del.classList.toggle('hidden', !copy.value.startsWith('t')));
-  const r = await modal('New service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(420px,86vw)' }, h('label', { class: 'f' }, 'Title', title), h('label', { class: 'f' }, 'Date', date), h('label', { class: 'f' }, 'Start from', copy), del),
-    [{ label: 'Cancel', value: null }, { label: 'Create', cls: 'primary', action: async () => { try { return await api('/services', { method: 'POST', body: { title: title.value, date: date.value, copyFrom: copy.value && !copy.value.startsWith('t') ? copy.value : undefined, templateId: copy.value.startsWith('t') ? Number(copy.value.slice(1)) : undefined } }); } catch (e) { toast(e.offline ? 'You are offline.' : e.message); return false; } } }]);
+  const r = await modal('New service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(420px,86vw)' }, h('label', { class: 'f' }, 'Title', title), h('label', { class: 'f' }, 'Date', date), h('label', { class: 'f' }, 'Start time', time), h('label', { class: 'f' }, 'Start from', copy), del),
+    [{ label: 'Cancel', value: null }, { label: 'Create', cls: 'primary', action: async () => { try { return await api('/services', { method: 'POST', body: { title: title.value, date: date.value, time: time.value, copyFrom: copy.value && !copy.value.startsWith('t') ? copy.value : undefined, templateId: copy.value.startsWith('t') ? Number(copy.value.slice(1)) : undefined } }); } catch (e) { toast(e.offline ? 'You are offline.' : e.message); return false; } } }]);
   if (!r) return;
-  S.services.unshift({ id: r.id, title: r.title, date: r.date, version: r.version, updatedAt: r.updatedAt }); cache.set('services', S.services);
+  S.services.unshift({ id: r.id, title: r.title, date: r.date, time: r.time || '', version: r.version, updatedAt: r.updatedAt }); cache.set('services', S.services);
   cache.set('svc_' + r.id, r);
   await openService(r.id); S.view = S.itemId ? 'item' : 'home'; renderMain();
 }
@@ -724,7 +726,18 @@ async function deleteService(s) {
   if (!(await confirmBox(`Delete the service “${s.title}”? This cannot be undone.`))) return;
   try { await api('/services/' + s.id, { method: 'DELETE' }); S.services = S.services.filter((x) => x.id !== s.id); cache.set('services', S.services); if (S.svc && S.svc.id === s.id) { S.svc = null; S.itemId = null; cache.del('open_service'); } renderMain(); } catch (e) { toast(e.message); }
 }
-async function renameService() { const v = await promptText('Rename service', 'Title', S.svc.title); if (v) { S.svc.title = v; touch(); renderSide(); } }
+const fmtClock = (t) => { if (!/^\d\d:\d\d$/.test(t || '')) return '—'; const [h24, m] = t.split(':').map(Number); return `${h24 % 12 || 12}:${String(m).padStart(2, '0')} ${h24 < 12 ? 'AM' : 'PM'}`; };
+/** Name, date and start time of a service. The start time is what a "service starts in…" countdown counts down to. */
+async function editServiceDetails(s) {
+  const title = h('input', { type: 'text', value: s.title, maxlength: 120 }), date = h('input', { type: 'date', value: s.date || '' }), time = h('input', { type: 'time', value: s.time || '' });
+  const r = await modal('Edit service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(420px,86vw)' },
+    h('label', { class: 'f' }, 'Name', title), h('label', { class: 'f' }, 'Date', date), h('label', { class: 'f' }, 'Start time', time, h('span', { class: 'sub', text: 'A countdown set to “this service’s start time” counts down to this.' }))),
+    [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', action: async () => { try { return await api('/services/' + s.id, { method: 'PATCH', body: { title: title.value, date: date.value, time: time.value } }); } catch (e) { toast(e.message); return false; } } }]);
+  if (!r) return;
+  Object.assign(s, { title: r.title, date: r.date, time: r.time || '' });
+  if (S.svc && S.svc.id === s.id) { Object.assign(S.svc, { title: r.title, date: r.date, time: r.time || '' }); renderSide(); }
+  S.services.sort((a, b) => (b.date || '').localeCompare(a.date || '')); cache.set('services', S.services); renderMain();
+}
 function moveGroup(a, b) { const gs = S.svc.groups; if (a < 0 || b < 0 || b >= gs.length) return; gs.splice(b, 0, gs.splice(a, 1)[0]); touch(); renderSide(); }
 function removeGroup(id) {
   S.svc.groups = S.svc.groups.filter((g) => g.id !== id);
@@ -749,7 +762,7 @@ async function addItemDialog() {
     const t = GROUP_TYPES[type];
     const g = { id: uid(), type, title: t.label, notes: '', slides: type === 'sermon' ? [] : [{ id: uid(), kind: '', label: '', text: type === 'welcome' ? 'Welcome' : '' }] };
     if (type === 'looping') g.loop = { on: true, seconds: 8 };
-    if (type === 'countdown') g.countdown = { mode: 'time', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: 'Service starts in', zero: 'welcome' };
+    if (type === 'countdown') g.countdown = { mode: 'service', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: 'Service starts in', zero: 'welcome' };
     S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type === 'sermon') editSlide(g, null); else if (type !== 'welcome' && type !== 'countdown') editSlide(g, g.slides[0]);
   } }, h('span', { class: 'gdot', style: `background:${GROUP_TYPES[type].color}` }), h('span', {}, h('b', { text: GROUP_TYPES[type].label }), h('div', { class: 'sub', text: intro })));
   modal('Add to the service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' },
@@ -1650,7 +1663,7 @@ function startAutomation(prevGroupId, groupId) {
   if (g && g.type === 'looping' && g.loop && g.loop.on && g.slides.length > 1) S.loopTimer = setInterval(loopAdvance, g.loop.seconds * 1000);
   if (g && g.countdown && ['looping', 'announcements', 'countdown'].includes(g.type)) {
     if (!S.cd || S.cd.groupId !== groupId || prevGroupId !== groupId) { // a fresh entry (re)starts it; moving between slides of the same item doesn't
-      const t = countdownTarget(g.countdown);
+      const t = countdownTarget(g.countdown, Date.now(), S.svc);
       S.cd = t ? { groupId, target: t, style: g.type === 'countdown' ? 'center' : 'corner', label: g.countdown.label || '', zero: g.countdown.zero } : null;
     }
   } else S.cd = null;
@@ -1700,6 +1713,7 @@ setInterval(() => { if (S.cd && S.live.mode === 'slide' && !S.frozen) publish({ 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 function cdSummary(c) {
   if (c.mode === 'duration') return `${c.minutes}:${String(c.seconds).padStart(2, '0')}`;
+  if (c.mode === 'service') return S.svc && S.svc.time ? `service start, ${fmtClock(S.svc.time)}` : 'service start time (not set)';
   return c.weekly ? `${c.days.map((d) => DAYS[d]).join('/')} ${c.time}` : `${c.date || 'date?'} ${c.time}`;
 }
 async function loopDialog(g) {
@@ -1711,8 +1725,8 @@ async function loopDialog(g) {
   if (S.live.groupId === g.id) startAutomation(g.id, g.id);
 }
 async function countdownDialog(g) {
-  const c = { mode: 'time', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: g.type === 'countdown' ? 'Service starts in' : '', zero: 'welcome', ...(g.countdown || {}) };
-  const mode = h('select', {}, h('option', { value: 'time', text: 'Count down to a time', selected: c.mode === 'time' }), h('option', { value: 'duration', text: 'Count down a set length of time', selected: c.mode === 'duration' }));
+  const c = { mode: 'service', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: g.type === 'countdown' ? 'Service starts in' : '', zero: 'welcome', ...(g.countdown || {}) };
+  const mode = h('select', {}, h('option', { value: 'service', text: 'Count down to this service’s start time', selected: c.mode === 'service' }), h('option', { value: 'time', text: 'Count down to a different time', selected: c.mode === 'time' }), h('option', { value: 'duration', text: 'Count down a set length of time', selected: c.mode === 'duration' }));
   const time = h('input', { type: 'time', value: c.time }), date = h('input', { type: 'date', value: c.date });
   const weekly = h('input', { type: 'checkbox', checked: c.weekly });
   const days = DAYS.map((d, i) => { const b = h('button', { type: 'button', class: 'btn small' + (c.days.includes(i) ? ' primary' : ''), text: d, onclick: () => { c.days = c.days.includes(i) ? c.days.filter((x) => x !== i) : [...c.days, i]; if (!c.days.length) c.days = [i]; days.forEach((x, j) => x.classList.toggle('primary', c.days.includes(j))); } }); return b; });
@@ -1721,9 +1735,10 @@ async function countdownDialog(g) {
   const zero = h('select', {}, h('option', { value: 'welcome', text: 'Go to the Welcome screen, or the next slide if there is none', selected: c.zero !== 'stay' }), h('option', { value: 'stay', text: 'Stay on this slide', selected: c.zero === 'stay' }));
   const rowTime = h('div', { class: 'scrip' }, h('label', { class: 'f' }, 'Time of day', time), h('label', { class: 'chk' }, weekly, ' Repeats every week'), h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' }, days), h('label', { class: 'f' }, 'Date (when not weekly)', date));
   const rowDur = h('div', { class: 'row' }, h('label', { class: 'f' }, 'Minutes', mins), h('label', { class: 'f' }, 'Seconds', secs));
-  const sync = () => { rowTime.style.display = mode.value === 'time' ? '' : 'none'; rowDur.style.display = mode.value === 'duration' ? '' : 'none'; days.forEach((b) => { b.style.display = weekly.checked ? '' : 'none'; }); date.parentElement.style.display = weekly.checked ? 'none' : ''; };
+  const rowSvc = h('div', { class: 'sub', text: S.svc && S.svc.time ? `This service starts at ${fmtClock(S.svc.time)}${S.svc.date ? ' on ' + S.svc.date : ''}. Change it with Edit on the Services list.` : 'No start time is set for this service yet. Set one with Edit on the Services list.' });
+  const sync = () => { rowSvc.style.display = mode.value === 'service' ? '' : 'none'; rowTime.style.display = mode.value === 'time' ? '' : 'none'; rowDur.style.display = mode.value === 'duration' ? '' : 'none'; days.forEach((b) => { b.style.display = weekly.checked ? '' : 'none'; }); date.parentElement.style.display = weekly.checked ? 'none' : ''; };
   mode.onchange = weekly.onchange = sync;
-  const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: g.type === 'countdown' ? 'Shown large in the middle of every output.' : 'Shown in the top-right corner of every output while this item is live.' }), h('label', { class: 'f' }, 'Type', mode), rowTime, rowDur, h('label', { class: 'f' }, 'Label (optional)', label), h('label', { class: 'f' }, 'At zero', zero));
+  const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: g.type === 'countdown' ? 'Shown large in the middle of every output.' : 'Shown in the top-right corner of every output while this item is live.' }), h('label', { class: 'f' }, 'Type', mode), rowSvc, rowTime, rowDur, h('label', { class: 'f' }, 'Label (optional)', label), h('label', { class: 'f' }, 'At zero', zero));
   sync();
   const r = await modal('Countdown — ' + (g.title || ''), body, [{ label: 'Cancel', value: null }, ...(g.countdown && g.type !== 'countdown' ? [{ label: 'Remove', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => { if (mode.value === 'time' && !weekly.checked && !date.value) { toast('Pick a date, or turn on weekly.'); return false; } return true; } }]);
   if (!r) return;
@@ -1892,7 +1907,7 @@ async function runChecks() {
   const welcome = svc.groups.some((g) => g.type === 'welcome');
   const cds = svc.groups.filter((g) => g.countdown);
   for (const g of cds) {
-    if (g.countdown.mode === 'time' && countdownTarget(g.countdown) == null) add('warn', `Countdown in “${itemName(g)}” has no future date`, 'The date has passed. Choose a new date or make it weekly.', { label: 'Edit', run: () => { S.itemId = g.id; S.view = 'item'; renderMain(); countdownDialog(g); } });
+    if (g.countdown.mode !== 'duration' && countdownTarget(g.countdown, Date.now(), S.svc) == null) add('warn', `Countdown in “${itemName(g)}” has no future date`, S.svc && !S.svc.time && g.countdown.mode === 'service' ? 'This service has no start time yet. Set one with Edit on the Services list.' : 'The time has passed. Choose a new date or make it weekly.', { label: 'Edit', run: () => { S.itemId = g.id; S.view = 'item'; renderMain(); countdownDialog(g); } });
   }
   if (cds.length && !out.some((x) => x.status === 'warn' && x.title.startsWith('Countdown'))) add('ok', 'Countdown looks good', cds.map((g) => itemName(g) + ': next ' + (countdownTarget(g.countdown) ? new Date(countdownTarget(g.countdown)).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : 'duration')).join(' · '));
   return out;

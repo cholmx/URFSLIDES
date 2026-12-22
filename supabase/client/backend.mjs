@@ -36,9 +36,9 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
 
   const songRow = (r) => ({ id: r.id, title: r.title, ccli: r.ccli, copyright: r.copyright, lyrics: r.lyrics, sections: r.sections, arrangement: r.arrangement, perSlide: r.per_slide, updatedAt: r.updated_at });
   const themeRow = (r) => ({ ...r.data, id: 'custom:' + r.id, name: r.data.name });
-  const svcRow = (r, full = true) => ({ id: r.id, title: r.title, date: r.date, theme: r.theme, version: r.version, updatedAt: r.updated_at, ...(full ? { groups: r.groups } : {}) });
+  const svcRow = (r, full = true) => ({ id: r.id, title: r.title, date: r.date, time: r.time || '', theme: r.theme, version: r.version, updatedAt: r.updated_at, ...(full ? { groups: r.groups } : {}) });
   const outRow = (r) => ({ id: r.id, name: r.name, token: r.token, config: outputs.cleanConfig(r.config) });
-  const SVC_LIST = 'id,title,date,theme,version,updated_at';
+  const SVC_LIST = 'id,title,date,time,theme,version,updated_at';
 
   async function currentUser() {
     const { data: { session } } = await sb.auth.getSession();
@@ -61,6 +61,8 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
     if (!data.session) throw fail('Almost done: check your email to confirm your address, then sign in. (An administrator can turn email confirmation off in Supabase → Authentication.)', 400);
     return { ok: true };
   }
+
+  const cleanTime = (v) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '');
 
   async function saveService(id, body) {
     const groups = cleanGroups(body.groups);
@@ -484,7 +486,17 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
       } else if (b.groups !== undefined) {
         groups = cleanGroups(b.groups); if (!groups) throw fail('That file is not a valid service.');
       }
-      return rpc('create_service', { p_title: str(b.title) || 'Untitled service', p_date: str(b.date, 10), p_theme: themeKey, p_groups: groups });
+      const made = await rpc('create_service', { p_title: str(b.title) || 'Untitled service', p_date: str(b.date, 10), p_theme: themeKey, p_groups: groups });
+      const time = cleanTime(b.time);
+      if (time) { ok(await sb.from('services').update({ time }).eq('id', made.id)); made.time = time; }
+      return made;
+    }],
+    ['PATCH', '/services/:id', async ({ id }, b) => {
+      const cur = ok(await sb.from('services').select('title,date,time').eq('id', Number(id)).maybeSingle());
+      if (!cur) throw fail('No such service', 404);
+      const row = { title: b.title === undefined ? cur.title : str(b.title) || cur.title, date: b.date === undefined ? cur.date : str(b.date, 10), time: b.time === undefined ? cur.time : cleanTime(b.time), updated_at: new Date().toISOString() };
+      ok(await sb.from('services').update(row).eq('id', Number(id)));
+      return svcRow({ id: Number(id), ...row, theme: '', version: 0 }, false);
     }],
     ['GET', '/services/:id', async ({ id }) => {
       const r = ok(await sb.from('services').select('*').eq('id', id).maybeSingle());

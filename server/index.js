@@ -469,9 +469,10 @@ function createApp(db, opts = {}) {
   });
 
   // ---- services ----
+  const cleanTimeStr = (v) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '');
   const { cleanGroups } = require('./clean');
   const svcRow = (r, full = true) => ({
-    id: r.id, title: r.title, date: r.date, theme: r.theme, version: r.version, updatedAt: r.updated_at,
+    id: r.id, title: r.title, date: r.date, time: r.time || '', theme: r.theme, version: r.version, updatedAt: r.updated_at,
     ...(full ? { groups: JSON.parse(r.groups) } : {}),
   });
   app.get('/api/services', (req, res) =>
@@ -510,8 +511,8 @@ function createApp(db, opts = {}) {
       groups = cleanGroups(req.body.groups);
       if (!groups) return res.status(400).json({ error: 'That file is not a valid service.' });
     }
-    const r = db.prepare('INSERT INTO services (title, date, groups, theme, updated_by) VALUES (?, ?, ?, ?, ?)')
-      .run(title, str(req.body.date, 10), JSON.stringify(groups), str(req.body.theme, 40), req.user.id);
+    const r = db.prepare('INSERT INTO services (title, date, time, groups, theme, updated_by) VALUES (?, ?, ?, ?, ?, ?)')
+      .run(title, str(req.body.date, 10), cleanTimeStr(req.body.time), JSON.stringify(groups), str(req.body.theme, 40), req.user.id);
     db.prepare('INSERT INTO service_versions (service_id, version, title, groups, saved_by) VALUES (?, 1, ?, ?, ?)')
       .run(r.lastInsertRowid, title, JSON.stringify(groups), req.user.id);
     log(req.user.id, 'service.create', title);
@@ -521,6 +522,18 @@ function createApp(db, opts = {}) {
     const r = db.prepare('SELECT * FROM services WHERE id = ?').get(Number(req.params.id));
     if (!r) return res.status(404).json({ error: 'No such service' });
     res.json(svcRow(r));
+  });
+  // Name, date and start time of a service: changed from the Services list, without touching its slides.
+  const cleanTime = (v) => (typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v) ? v : '');
+  app.patch('/api/services/:id', (req, res) => {
+    const id = Number(req.params.id); const cur = db.prepare('SELECT * FROM services WHERE id = ?').get(id);
+    if (!cur) return res.status(404).json({ error: 'No such service' });
+    const b = req.body || {};
+    const title = b.title === undefined ? cur.title : str(b.title) || cur.title;
+    const date = b.date === undefined ? cur.date : str(b.date, 10), time = b.time === undefined ? cur.time : cleanTime(b.time);
+    db.prepare("UPDATE services SET title=?, date=?, time=?, updated_at=datetime('now'), updated_by=? WHERE id=?").run(title, date, time, req.user.id, id);
+    log(req.user.id, 'service.update', title);
+    res.json(svcRow(db.prepare('SELECT * FROM services WHERE id = ?').get(id), false));
   });
   app.put('/api/services/:id', (req, res) => {
     const id = Number(req.params.id);

@@ -123,6 +123,7 @@ function openDb(file, { seedBible = true } = {}) {
   addColumn(db, 'church', 'default_theme', "TEXT NOT NULL DEFAULT 'preset:midnight'");
   addColumn(db, 'church', 'remote_token', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'services', 'theme', "TEXT NOT NULL DEFAULT ''");
+  addColumn(db, 'services', 'time', "TEXT NOT NULL DEFAULT ''");
   addColumn(db, 'songs', 'arrangement', "TEXT NOT NULL DEFAULT '[]'");
   addColumn(db, 'songs', 'per_slide', 'INTEGER NOT NULL DEFAULT 4');
   addColumn(db, 'outputs', 'config', "TEXT NOT NULL DEFAULT '{}'");

@@ -37,7 +37,7 @@ function cleanCountdown(c) {
   const n = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d; };
   const days = Array.isArray(c.days) ? [...new Set(c.days.map(Number).filter((d) => Number.isInteger(d) && d >= 0 && d <= 6))].sort() : [];
   return {
-    mode: c.mode === 'duration' ? 'duration' : 'time',
+    mode: c.mode === 'duration' ? 'duration' : c.mode === 'service' ? 'service' : 'time',
     time: typeof c.time === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(c.time) ? c.time : '10:00',
     weekly: c.weekly !== false, days: days.length ? days : [0], date: dateStr(c.date),
     minutes: n(c.minutes, 0, 600, 5), seconds: n(c.seconds, 0, 59, 0),
