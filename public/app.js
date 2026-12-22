@@ -267,7 +267,6 @@ function renderSide() {
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
       h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
     h('div', { class: 'nextline', id: 'nextline' }),
-    msgBox(),
     h('div', { class: 'audio' },
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
       h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
@@ -335,8 +334,7 @@ function liveHelp() {
     row('Black', 'Turns the whole screen black. Use it for prayer or when nothing should show. Press again to bring the slide back.'),
     row('Hide text', 'Hides only the words. The background picture or video stays, so the screen never looks empty.'),
     row('Logo', 'Shows your church name. Good between parts of the service.'),
-    row('Freeze', 'Keeps the screen exactly as it is, even if you click other slides. Use it while you set up the next part. Press again to go live.'),
-    row('Message box', 'Types a note across the bottom of the screens, such as a nursery alert. Hide removes it.')), [{ label: 'Got it', cls: 'primary', value: null }]);
+    row('Freeze', 'Keeps the screen exactly as it is, even if you click other slides. Use it while you set up the next part. Press again to go live.')), [{ label: 'Got it', cls: 'primary', value: null }]);
 }
 /** One plain sentence saying where this item's look comes from, so overlapping theme / size settings are never a mystery. */
 function lookLine(g) {
