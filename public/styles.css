@@ -400,3 +400,6 @@ input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
 .msgbox{display:flex;flex-direction:column;gap:6px;margin-top:8px}
 .msgbox input{width:100%;font-size:13px}
 .msgbox .btn.active{background:#ff9f0a;color:#000}
+
+.sizerow{display:flex;align-items:center;justify-content:space-between;margin-top:10px;font-size:13px;color:var(--mute)}
+.sizerow .btn{min-width:44px;font-weight:700}

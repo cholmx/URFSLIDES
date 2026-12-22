@@ -223,7 +223,7 @@ const saveLabel = () => ({ saved: 'All changes saved', unsaved: 'Saving…', off
 function renderFoot() {
   $status = h('span', { text: saveLabel() });
   const range = h('input', { type: 'range', min: 140, max: 360, value: S.thumb, oninput: (e) => { S.thumb = +e.target.value; document.documentElement.style.setProperty('--thumb', S.thumb + 'px'); fitAll(); } });
-  $foot.replaceChildren(h('span', { text: 'Slide size' }), range, h('div', { class: 'spacer' }), h('span', { id: 'prep', class: 'sub' }), $status,
+  $foot.replaceChildren(h('span', { text: 'Thumbnail size', title: 'How big the slide cards look on this screen. This does not change the text on the projector.' }), range, h('div', { class: 'spacer' }), h('span', { id: 'prep', class: 'sub' }), $status,
     h('span', { class: 'pill', id: 'footpill' }, h('span', { class: 'dot ' + (S.online ? 'ok' : 'bad') }), h('span', { text: S.online ? 'Online' : 'Offline' })));
 }
 
@@ -274,6 +274,7 @@ function renderSide() {
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
       h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
     h('div', { class: 'nextline', id: 'nextline' }),
+    sizeRow(),
     msgBox(),
     h('div', { class: 'audio' },
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
@@ -787,7 +788,8 @@ async function editSlide(g, s) {
     font.addEventListener('change', async () => { if (font.value === '__import') { const f = await importFontDialog(); if (f) look.font = 'gf:' + f.family; fillFont(); await loadFamily(look.font ? look.font.slice(3) : ''); redraw(); } else { set('font', font.value); requestAnimationFrame(redraw); } });
     const tb = (label, title, fn, on) => { const b = h('button', { type: 'button', class: 'tbb', title, onclick: () => { fn(); refreshTb(); } }, label); b._on = on; return b; };
     const color = h('input', { type: 'color', title: 'Text colour', value: eff().color, oninput: (e) => set('color', e.target.value) });
-    const sizeIn = h('input', { type: 'range', min: 0, max: 30, value: sz, title: 'Text size', oninput: (e) => { sz = Number(e.target.value); redraw(); } });
+    let sizeLbl; const showSz = () => { if (sizeLbl) sizeLbl.textContent = sz ? sz + '%' : 'Auto'; };
+    const sizeIn = h('input', { type: 'range', min: 0, max: 30, value: sz, title: 'Text size', oninput: (e) => { sz = Number(e.target.value); showSz(); redraw(); } });
     const bold = tb(h('b', { text: 'B' }), 'Bold', () => set('weight', eff().weight >= 700 ? 400 : 700), () => eff().weight >= 700);
     const ital = tb(h('i', { text: 'I' }), 'Italic', () => { if (look.italic) delete look.italic; else look.italic = true; redraw(); }, () => !!look.italic);
     const caps = tb('AA', 'ALL CAPS', () => set('uppercase', !eff().uppercase), () => eff().uppercase);
@@ -804,13 +806,14 @@ async function editSlide(g, s) {
     bgSel.addEventListener('change', () => { const v = bgSel.value; for (const k of ['type', 'c1', 'c2', 'image', 'video']) delete look[k]; if (v === 'solid') { look.type = 'solid'; look.c1 = look.c2 = bgColor.value; } else if (v === 'image' || v === 'video') { look.type = v; } redraw(); if ((v === 'image' && !look.image) ) bgPic.click(); if (v === 'video' && !look.video) bgVid.click(); });
     const reset = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const k of Object.keys(look)) delete look[k]; sz = 0; sizeIn.value = 0; font.value = ''; bgSel.value = ''; color.value = eff().color; dim.value = eff().dim; redraw(); } }, 'Reset to theme');
     themeSel.addEventListener('change', () => { color.value = eff().color; dim.value = eff().dim; redraw(); });
-    const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, h('label', { class: 'sub tbsize' }, 'Size ', sizeIn), reset);
+    const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, h('label', { class: 'sub tbsize', title: 'Largest the text may be, as a share of the screen height. Left at the start, the text is as big as fits.' }, 'Text size ', sizeIn, (sizeLbl = h('span', { class: 'sub', style: 'min-width:42px' }))), reset);
     body = h('div', { class: 'sled' },
       h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use the bar below to change how it looks — only this slide changes.' })),
       bar, bgRow,
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label (operator only)', label)),
       h('label', { class: 'f' }, g.type === 'song' ? 'Credit line (copyright / CCLI, optional)' : 'Reference line (optional)', ref),
       h('label', { class: 'f' }, 'Theme for this slide', themeSel));
+    showSz();
     requestAnimationFrame(() => { redraw(); requestAnimationFrame(() => { redraw(); txt.focus(); }); });
     apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: ref.value.trim(), size: sz, look: { ...look } }); };
   }
@@ -1108,13 +1111,28 @@ function payload() {
     cd: S.cd ? { remaining: Math.max(0, S.cd.target - Date.now()), style: S.cd.style, label: S.cd.label } : null,
     ref: S.svc && cur ? { serviceId: S.svc.id, groupId: cur.group.id, slideId: cur.slide.id } : null };
 }
+/** Quick text size for whatever is live: A− / A+ change the whole item (and this slide, if it has its own size). */
+function sizeRow() {
+  const nudge = (d) => {
+    const cur = currentRef(); if (!cur) return toast('Put a slide on screen first');
+    const g = cur.group; const scr = document.getElementById('livescreen'), lt = scr && scr.querySelector('.txt'); // start from the size actually on screen, even when it is "as large as fits"
+    const shown = lt && scr.clientHeight ? (parseFloat(lt.style.fontSize) / scr.clientHeight) * 100 : 0;
+    const base = shown || cur.slide.size || g.size || resolveTheme(g, cur.slide).size || 12;
+    let v = Math.min(30, Math.max(3, Math.round((base + d) * 2) / 2)); if (d > 0 && base + d > 30) v = 0; // bigger than the biggest setting = as large as fits
+    g.size = v; if (cur.slide.size) cur.slide.size = v;
+    touch(); publish({ force: true }); refreshLive(); renderCenter(); toast(d > 0 ? 'Text bigger' : 'Text smaller');
+  };
+  return h('div', { class: 'sizerow' }, h('span', { text: 'Text size' }), h('div', { class: 'row', style: 'gap:6px' },
+    h('button', { class: 'btn small', id: 'szDown', title: 'Smaller text on the screen now', text: 'A−', onclick: () => nudge(-1.5) }),
+    h('button', { class: 'btn small', id: 'szUp', title: 'Bigger text on the screen now', text: 'A+', onclick: () => nudge(1.5) })));
+}
 /** A message across the bottom of every screen (and the top of the stage display), e.g. a nursery alert. */
 function msgBox() {
   const inp = h('input', { type: 'text', id: 'msgIn', maxlength: 140, placeholder: 'Message to the screens (e.g. Nursery: room 3)…', value: S.alert || '' });
   const send = () => { const v = inp.value.trim(); if (!v) return; setAlert(v); };
   inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') send(); });
   const dur = h('select', { id: 'msgDur', title: 'How long the message stays up' }, [[0, 'Until hidden'], [10, '10 s'], [30, '30 s'], [60, '1 min']].map(([v, l]) => h('option', { value: v, text: l })));
-  return h('div', { class: 'msgbox' }, inp, h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small primary', id: 'msgSend', text: 'Show message', onclick: send }), dur, h('button', { class: 'btn small', id: 'msgHide', text: 'Hide', onclick: () => setAlert('') })));
+  return h('div', { class: 'msgbox' }, inp, h('div', { class: 'row', style: 'gap:6px' }, h('button', { class: 'btn small primary', id: 'msgSend', text: 'Show', onclick: send }), dur, h('button', { class: 'btn small', id: 'msgHide', text: 'Hide', onclick: () => setAlert('') })));
 }
 let alertTimer = null;
 function setAlert(text) {
@@ -1514,7 +1532,7 @@ async function scriptureDialog(g) {
   ref.oninput = later; tsel.onchange = () => { S.bibleAbbr = tsel.value; localStorage.setItem('wp_pref_bible', tsel.value); look(); }; size.onchange = nums.onchange = draw;
   let qt = 0; q.oninput = () => { clearTimeout(qt); qt = setTimeout(async () => { if (q.value.trim().length < 3) return results.replaceChildren(); try { const r = await api(`/bible/search?t=${encodeURIComponent(tsel.value)}&q=${encodeURIComponent(q.value)}`); results.replaceChildren(...r.slice(0, 30).map((x) => h('div', { class: 'vr', onclick: () => { ref.value = `${x.bookName} ${x.c}:${x.v}`; look(); } }, h('b', { text: `${x.bookName} ${x.c}:${x.v}` }), ' ' + x.text))); } catch { /* offline */ } }, 300); };
   const body = h('div', { class: 'scrip' }, h('label', { class: 'f' }, 'Translation', tsel), h('label', { class: 'f' }, 'Reference', ref), prev, found,
-    h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Slide size', size), h('label', { class: 'chk' }, nums, ' Show verse numbers')), h('hr'), q, results);
+    h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Words per slide', size), h('label', { class: 'chk' }, nums, ' Show verse numbers')), h('hr'), q, results);
   setTimeout(() => ref.focus(), 30);
   const r = await modal('Add scripture', body, [{ label: 'Cancel', value: null }, { label: 'Add to service', cls: 'primary', action: () => (data ? true : (toast('Enter a reference first'), false)) }]);
   if (!r) return;
