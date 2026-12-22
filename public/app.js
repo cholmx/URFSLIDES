@@ -359,10 +359,8 @@ function renderItem() {
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     pruneBar(h('div', { class: 'itembar' },
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
-    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Play' }), g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown'), g.type === 'song' && g.songId && h('button', { class: 'btn small', text: 'Reset from library song', title: 'Rebuild these slides from the library version', onclick: () => refreshFromSong(g) })),
-    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Look' }), h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme')))),
-    lookLine(g),
-    selectionBar(g), g.slides.length > 1 && !S.sel.size && h('div', { class: 'sub', style: 'margin:-4px 0 10px', text: 'Tip: double-click a slide to edit it. Ctrl/Cmd-click (or Shift-click) several slides to give them a theme or size together.' }),
+    h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
+    selectionBar(g), g.slides.length > 1 && !S.sel.size && h('div', { class: 'sub', style: 'margin:-4px 0 10px', text: 'Tip: double-click a slide to edit it. Ctrl/Cmd-click (or Shift-click) several slides to give them a theme together.' }),
     notes, grid].filter(Boolean));
   fitAll();
 }
@@ -1032,9 +1030,7 @@ async function themeEditor(base) {
     h('div', { class: 'edprev' }, prev, h('div', { class: 'sub', style: 'margin-top:8px', text: 'Live preview' })),
     h('div', { class: 'edform' },
       h('label', { class: 'f' }, 'Name', name),
-      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Background', type), h('label', { class: 'f' }, 'Color', c1)),
-      h('div', { class: 'row2' }, rowC2, rowAngle),
-      h('div', { class: 'row2' }, rowImg, rowDim), rowVid,
+      h('div', { class: 'sub', text: 'A theme is how the words look. Backgrounds are added to slides separately.' }),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text color', color), h('label', { class: 'f' }, 'Font', font)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text size (largest)', size, sizeLbl), h('label', { class: 'f' }, 'Weight', weight)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Margin', margin), h('div')),
