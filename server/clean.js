@@ -44,6 +44,7 @@ function cleanGroups(groups) {
     title: str(g && g.title, 200),
     songId: g && g.songId ? Number(g.songId) || null : null,
     theme: str(g && g.theme, 40),
+    size: Math.min(30, Math.max(0, Math.round(Number(g && g.size)) || 0)), // text size for the whole item; 0 = the theme's
     music: cleanMusic(g && g.music),
     loop: cleanLoop(g && g.loop),
     countdown: cleanCountdown(g && g.countdown),
@@ -52,6 +53,7 @@ function cleanGroups(groups) {
       id: str(s && s.id, 40), text: str(s && s.text, 4000),
       kind: str(s && s.kind, 20), label: str(s && s.label, 60), ref: str(s && s.ref, 120),
       media: cleanSlideMedia(s && s.media),
+      size: Math.min(30, Math.max(0, Math.round(Number(s && s.size)) || 0)), // text size for this slide only (percent of screen height); 0 = the theme's
       from: dateStr(s && s.from), to: dateStr(s && s.to),
     })) : [],
   }));

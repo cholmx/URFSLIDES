@@ -115,7 +115,10 @@ const groupById = (id) => S.svc && S.svc.groups.find((g) => g.id === id);
 const curGroup = () => groupById(S.itemId);
 const allThemes = () => [...PRESET_THEMES, ...S.themes];
 const themeById = (id) => resolveThemeById(id, S.themes);
-function resolveTheme(g) { return (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME; }
+function resolveTheme(g) {
+  const t = (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME;
+  return g && g.size ? { ...t, size: g.size } : t; // an item's own text size beats its theme's (a slide's own beats both)
+}
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s.endsWith('Z') ? '' : 'Z')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
 
 // ---------- boot ----------
@@ -333,6 +336,7 @@ function renderItem() {
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides'),
       g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'),
+      h('button', { class: 'btn small' + (g.size ? ' on' : ''), title: 'Largest text size for every slide in this item', onclick: () => sizeDialog(g) }, g.size ? `Text size: ${g.size}%` : 'Text size'),
       h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme'),
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     notes, grid].filter(Boolean));
@@ -638,10 +642,14 @@ async function editSlide(g, s) {
     const label = h('input', { type: 'text', value: slide.label, placeholder: g.type === 'song' ? 'e.g. Verse 1' : 'Optional label (operator only)' });
     const text = h('textarea', { rows: 7, value: slide.text, placeholder: 'Slide text' });
     const ref = h('input', { type: 'text', value: slide.ref || '', placeholder: 'Reference or attribution, e.g. John 3:16 (WEB) — shown below the text' });
+    const size = h('input', { type: 'range', min: 0, max: 30, value: slide.size || 0 }), sizeLbl = h('span', { class: 'sub' });
+    const showSize = () => { sizeLbl.textContent = Number(size.value) ? size.value + '% of screen height (this slide only)' : 'Same as the theme'; };
+    size.addEventListener('input', showSize); showSize();
     body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(480px,86vw)' },
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label', label)),
-      h('label', { class: 'f' }, 'Text', text), g.type !== 'song' && h('label', { class: 'f' }, 'Reference line (optional)', ref));
-    apply = () => { Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: text.value, ref: g.type === 'song' ? '' : ref.value.trim() }); };
+      h('label', { class: 'f' }, 'Text', text), g.type !== 'song' && h('label', { class: 'f' }, 'Reference line (optional)', ref),
+      h('label', { class: 'f' }, 'Text size (largest)', size, sizeLbl));
+    apply = () => { Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: text.value, ref: g.type === 'song' ? '' : ref.value.trim(), size: Number(size.value) || 0 }); };
   }
   if (['looping', 'announcements'].includes(g.type)) {
     const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
@@ -705,6 +713,21 @@ function themePreview(t, text = 'Amazing grace\nhow sweet the sound') {
 function themeCard(t, { selected, onclick, badge } = {}) {
   return h('div', { class: 'tcard' + (selected ? ' sel' : ''), onclick }, themePreview(t),
     h('div', { class: 'tname' }, h('span', { text: t.name }), badge && h('span', { class: 'sub', text: badge })));
+}
+async function sizeDialog(g) {
+  const th = resolveTheme({ ...g, size: 0 });
+  const range = h('input', { type: 'range', min: 0, max: 30, value: g.size || 0 }), lbl = h('div', { class: 'sub' });
+  const clear = h('input', { type: 'checkbox' });
+  const show = () => { lbl.textContent = Number(range.value) ? `${range.value}% of screen height` : `Same as the theme (${th.size ? th.size + '%' : 'as large as fits'})`; };
+  range.addEventListener('input', show); show();
+  const r = await modal(`Text size for “${g.title || GROUP_TYPES[g.type].label}”`, h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(420px,86vw)' },
+    h('label', { class: 'f' }, 'Largest text size for every slide in this item', range, lbl),
+    h('label', { class: 'chk' }, clear, ' Also reset sizes set on individual slides'),
+    h('div', { class: 'sub', text: 'Long text still shrinks to fit. A size set on a single slide (Edit slide) beats this.' })),
+    [{ label: 'Cancel', value: null }, { label: 'Apply', cls: 'primary', value: true }]);
+  if (!r) return;
+  g.size = Number(range.value) || 0; if (clear.checked) g.slides.forEach((s) => { s.size = 0; });
+  touch(); renderSide(); renderMain(); refreshLive();
 }
 function pickTheme(g) {
   const cur = g ? g.theme : S.svc.theme;
@@ -884,7 +907,7 @@ function payload() {
   const cur = currentRef(); const flat = S.svc ? flattenService(S.svc.groups) : [];
   const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id); const nxt = idx >= 0 ? flat[idx + 1] : null;
   return { by: clientId, n: ++S.n, mode: S.live.mode, church: S.church.name, theme: resolveTheme(cur && cur.group),
-    slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', media: cur.slide.media || null } : null,
+    slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', media: cur.slide.media || null, size: cur.slide.size || 0 } : null,
     next: nxt ? { text: nxt.slide.text || (nxt.slide.media ? (nxt.slide.media.name || 'Media') : '') } : null,
     music: S.music ? { file: S.music.file, name: S.music.name || '', volume: S.music.volume, fadeIn: S.music.fadeIn, fadeOut: S.music.fadeOut } : null, musicFadeOut: S.lastFadeOut, mix: S.mix,
     cd: S.cd ? { remaining: Math.max(0, S.cd.target - Date.now()), style: S.cd.style, label: S.cd.label } : null,

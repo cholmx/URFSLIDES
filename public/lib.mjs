@@ -220,7 +220,7 @@ export function applyTheme(layer, box, txt, t, { background = true, video = fals
   layer.style.color = c.color;
   Object.assign(box.style, { width: c.boxWidth, height: c.boxHeight, display: 'flex', flexDirection: 'column', justifyContent: c.alignItems, alignItems: 'stretch' });
   Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });
-  txt.dataset.size = t && t.size ? String(t.size) : '0';
+  txt.dataset.size = txt.dataset.base = t && t.size ? String(t.size) : '0';
   const ref = box.querySelector('.ref');
   if (ref) Object.assign(ref.style, { fontFamily: c.fontFamily, fontWeight: '500', textAlign: c.textAlign, textShadow: c.textShadow, opacity: '.82', width: '100%', marginTop: '.5em', textTransform: 'none' });
 }
@@ -229,6 +229,7 @@ export function applyTheme(layer, box, txt, t, { background = true, video = fals
 export function fitSlide(box, txt, slide, opts = {}) {
   const ref = box.querySelector('.ref');
   txt.textContent = (slide && slide.text) || '';
+  txt.dataset.size = String((slide && slide.size) || txt.dataset.base || 0); // a slide's own size wins over its theme's
   if (ref) {
     ref.textContent = (slide && slide.ref) || ''; ref.style.display = ref.textContent ? '' : 'none';
     if (ref.textContent) ref.style.fontSize = Math.max(9, Math.round(box.clientHeight * 0.075)) + 'px';
