@@ -10,7 +10,7 @@ const clientId = uid();
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
 
 const S = {
-  sel: new Set(), lib: { open: localStorage.getItem('wp_lib') !== '0', tab: 'songs', q: {} },
+  sel: new Set(), lib: { open: localStorage.getItem('wp_lib') !== '0' && innerWidth > 1150, tab: 'songs', q: {} },
   user: null, church: { name: 'My Church', defaultTheme: 'preset:midnight' }, outputs: [], songs: [], services: [], themes: [], fonts: [], media: [], translations: [], mix: { music: 1, video: 1 }, music: null, lastFadeOut: 3, videoPaused: false, prep: null, bibleAbbr: localStorage.getItem('wp_pref_bible') || 'WEB',
   svc: null, view: 'home', itemId: null, songQuery: '',
   live: { groupId: null, slideId: null, mode: 'slide' }, frozen: false, history: [], n: 0,
@@ -233,13 +233,13 @@ function renderSide() {
     h('div', { class: 'eyebrow', text: svc ? (svc.date || 'Service') : 'Service' }),
     h('h3', { text: svc ? svc.title : 'No service open' }),
     svc && h('div', { class: 'svc-tools' },
-      h('button', { class: 'icon', title: 'Add item', text: '＋', onclick: addItemDialog }),
-      h('button', { class: 'icon', title: 'Rename service', text: '✎', onclick: renameService }),
-      h('button', { class: 'icon', title: 'Service theme', onclick: () => pickTheme(null) }, icon('palette')),
-      h('button', { class: 'icon', title: 'Save as template', onclick: saveTemplate }, icon('copy')),
-      h('button', { class: 'icon', title: 'Undo edit (Ctrl+Z)', text: '↶', onclick: () => undoEdit(1) }),
-      h('button', { class: 'icon', title: 'Redo (Ctrl+Shift+Z)', text: '↷', onclick: () => undoEdit(-1) }),
-      h('button', { class: 'icon', title: 'Version history', text: '↺', onclick: showHistory }))));
+      h('button', { class: 'tbtn', title: 'Change the service name or date', onclick: renameService }, icon('pencil'), 'Rename'),
+      h('button', { class: 'tbtn', title: 'The look of every slide in this service', onclick: () => pickTheme(null) }, icon('palette'), 'Theme'),
+      h('button', { class: 'tbtn', title: 'Reuse this service’s order next week', onclick: saveTemplate }, icon('copy'), 'Template'),
+      h('button', { class: 'tbtn', title: 'Go back to an earlier saved version', onclick: showHistory }, h('span', { text: '↺' }), 'History'),
+      h('span', { class: 'tsp' }),
+      h('button', { class: 'icon', title: 'Undo (Ctrl+Z)', text: '↶', onclick: () => undoEdit(1) }),
+      h('button', { class: 'icon', title: 'Redo (Ctrl+Shift+Z)', text: '↷', onclick: () => undoEdit(-1) }))));
   const list = h('div', { class: 'items' }); wireLibDrop(list);
   if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
   else {
