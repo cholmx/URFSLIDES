@@ -306,3 +306,6 @@ dialog.searchdlg{width:min(620px,92vw);margin:12vh auto auto;padding:12px;border
 .ithumb{width:64px;height:36px;border-radius:5px;background:var(--fill2) center/cover no-repeat;flex:none}
 .imptxt{min-width:0;flex:1}.imptxt b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .imptxt .sub{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.slide.picked .thumb{outline:3px solid var(--accent);outline-offset:2px}
+.selbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin:0 0 12px;border-radius:12px;background:var(--panel2,rgba(255,255,255,.06));border:1px solid var(--accent)}
+.selbar b{margin-right:auto}
