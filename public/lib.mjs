@@ -129,6 +129,8 @@ export function flattenService(groups) {
 export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) {
   const h = box.clientHeight - reserve, w = box.clientWidth;
   if (!h || !w) return 0;
+  const pct = Number(textEl.dataset.size) || 0; // theme text size: a cap, as a percent of the screen height
+  if (pct) { const screen = (box.parentElement && box.parentElement.clientHeight) || box.clientHeight / 0.84; max = Math.max(min, Math.round(screen * pct / 100)); }
   const prevWrap = textEl.style.overflowWrap;
   textEl.style.overflowWrap = 'normal'; // so a long word shrinks the text instead of breaking mid-word
   const fits = () => textEl.scrollHeight <= h && textEl.scrollWidth <= w;
@@ -158,7 +160,7 @@ export function fontCss(key) {
   if (typeof key === 'string' && key.startsWith('gf:') && /^[A-Za-z0-9 ]{2,60}$/.test(key.slice(3))) return `"${key.slice(3)}",${FONTS.system.css}`;
   return (FONTS[key] || FONTS.system).css;
 }
-export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, margin: 6 };
+export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, size: 0, margin: 6 };
 const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
 export const PRESET_THEMES = [
   mk('midnight', 'Midnight', {}),
@@ -218,6 +220,7 @@ export function applyTheme(layer, box, txt, t, { background = true, video = fals
   layer.style.color = c.color;
   Object.assign(box.style, { width: c.boxWidth, height: c.boxHeight, display: 'flex', flexDirection: 'column', justifyContent: c.alignItems, alignItems: 'stretch' });
   Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });
+  txt.dataset.size = t && t.size ? String(t.size) : '0';
   const ref = box.querySelector('.ref');
   if (ref) Object.assign(ref.style, { fontFamily: c.fontFamily, fontWeight: '500', textAlign: c.textAlign, textShadow: c.textShadow, opacity: '.82', width: '100%', marginTop: '.5em', textTransform: 'none' });
 }

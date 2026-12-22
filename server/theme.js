@@ -25,6 +25,7 @@ function cleanTheme(t) {
     valign: ['top', 'middle', 'bottom'].includes(t.valign) ? t.valign : 'middle',
     shadow: t.shadow !== false,
     margin: Math.round(num(t.margin, 2, 20, 6)),
+    size: Math.round(num(t.size, 0, 30, 0)), // biggest text, as a percent of the screen height; 0 = as large as fits
   };
 }
 

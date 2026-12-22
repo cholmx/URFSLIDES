@@ -243,6 +243,7 @@ function renderSide() {
       h('span', { class: 'gdot', style: `background:${t.color}`, title: t.label }),
       h('span', { class: 't', text: g.title || t.label }), h('span', { class: 'n', text: g.slides.length }),
       h('span', { class: 'ctl' },
+        h('button', { class: 'icon', title: 'Theme for this item', onclick: (e) => { e.stopPropagation(); pickTheme(g); } }, icon('palette')),
         h('button', { class: 'icon', text: '↑', title: 'Move up', disabled: i === 0, onclick: (e) => { e.stopPropagation(); moveGroup(i, i - 1); } }),
         h('button', { class: 'icon', text: '↓', title: 'Move down', disabled: i === svc.groups.length - 1, onclick: (e) => { e.stopPropagation(); moveGroup(i, i + 1); } }),
         h('button', { class: 'icon', text: '✕', title: 'Remove', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Remove “${g.title || t.label}” from this service?`, 'Remove')) removeGroup(g.id); } })));
@@ -332,7 +333,7 @@ function renderItem() {
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'),
       g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides'),
       g.type !== 'song' && h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: g.music ? 'Music: ' + g.music.name : 'Add background music', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'),
-      h('button', { class: 'btn small', onclick: () => pickTheme(g) }, icon('palette'), 'Theme'),
+      h('button', { class: 'btn small' + (g.theme ? ' on' : ''), title: 'Change the look of this item’s slides', onclick: () => pickTheme(g) }, icon('palette'), g.theme ? 'Theme: ' + ((themeById(g.theme) || {}).name || 'custom') : 'Theme'),
       h('button', { class: 'btn small', text: 'Rename', onclick: async () => { const v = await promptText('Rename item', 'Title', g.title); if (v) { g.title = v; touch(); renderSide(); renderCenter(); } } })),
     notes, grid].filter(Boolean));
   fitAll();
@@ -711,11 +712,13 @@ function pickTheme(g) {
   const grid = h('div', { class: 'tgrid' },
     h('div', { class: 'tcard' + (!cur ? ' sel' : ''), onclick: (e) => choose('', e) }, themePreview(inherited || DEFAULT_THEME), h('div', { class: 'tname' }, h('span', { text: g ? 'Same as service' : 'Church default' }), h('span', { class: 'sub', text: inherited ? inherited.name : '' }))),
     ...allThemes().map((t) => themeCard(t, { selected: cur === t.id, onclick: (e) => choose(t.id, e) })));
+  const all = g && S.svc.groups.length > 1 ? h('input', { type: 'checkbox' }) : null;
   function choose(id, e) {
-    if (g) g.theme = id; else S.svc.theme = id;
-    touch(); e.target.closest('dialog').close(); renderMain();
+    if (g && all && all.checked) S.svc.groups.forEach((x) => { x.theme = id; });
+    else if (g) g.theme = id; else S.svc.theme = id;
+    touch(); e.target.closest('dialog').close(); renderSide(); renderMain();
   }
-  modal(g ? `Theme for “${g.title || GROUP_TYPES[g.type].label}”` : 'Theme for this service', h('div', { style: 'min-width:min(720px,88vw)' }, grid), [{ label: 'Close', value: null }]);
+  modal(g ? `Theme for “${g.title || GROUP_TYPES[g.type].label}”` : 'Theme for this service', h('div', { style: 'min-width:min(720px,88vw)' }, grid, all && h('label', { class: 'chk', style: 'margin-top:14px' }, all, ' Use the chosen theme for every item in this service')), [{ label: 'Close', value: null }]);
   fitPreviews();
 }
 
@@ -771,6 +774,10 @@ async function themeEditor(base) {
   const shadow = bind('shadow', h('input', { type: 'checkbox', checked: t.shadow }));
   const align = bind('align', h('select', {}, ['left', 'center', 'right'].map((v) => h('option', { value: v, text: v[0].toUpperCase() + v.slice(1), selected: t.align === v }))));
   const valign = bind('valign', h('select', {}, [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']].map(([v, l]) => h('option', { value: v, text: l, selected: t.valign === v }))));
+  const sizeLbl = h('span', { class: 'sub' });
+  const size = bind('size', h('input', { type: 'range', min: 0, max: 30, value: t.size || 0 }), Number);
+  const showSize = () => { sizeLbl.textContent = t.size ? t.size + '% of screen height' : 'Auto (as large as fits)'; };
+  size.addEventListener('input', showSize); showSize();
   const margin = bind('margin', h('input', { type: 'range', min: 2, max: 20, value: t.margin }), Number);
   const gradOnly = [c2, angle].map((el) => el.closest ? el : el);
   const rowC2 = h('label', { class: 'f' }, 'Second color', c2), rowAngle = h('label', { class: 'f' }, 'Angle', angle);
@@ -790,7 +797,8 @@ async function themeEditor(base) {
       h('div', { class: 'row2' }, rowC2, rowAngle),
       h('div', { class: 'row2' }, rowImg, rowDim), rowVid,
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text color', color), h('label', { class: 'f' }, 'Font', font)),
-      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Weight', weight), h('label', { class: 'f' }, 'Margin', margin)),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text size (largest)', size, sizeLbl), h('label', { class: 'f' }, 'Weight', weight)),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Margin', margin), h('div')),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
       h('div', { class: 'row2' }, h('label', { class: 'chk' }, upper, ' ALL CAPS'), h('label', { class: 'chk' }, shadow, ' Text shadow')), err));
   const buttons = [{ label: 'Close', value: null }];
