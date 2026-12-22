@@ -233,15 +233,7 @@ function renderSide() {
   const svc = S.svc;
   const head = h('div', {}, h('div', { class: 'brand' }, h('span', { class: 'mark' }, icon('play')), 'Presenter'), h('div', { class: 'svc-head' },
     h('div', { class: 'eyebrow', text: svc ? (svc.date || 'Service') : 'Service' }),
-    h('h3', { text: svc ? svc.title : 'No service open' }),
-    svc && h('div', { class: 'svc-tools' },
-      h('button', { class: 'tbtn', title: 'Change the service name or date', onclick: renameService }, icon('pencil'), 'Rename'),
-      h('button', { class: 'tbtn', title: 'The look of every slide in this service', onclick: () => pickTheme(null) }, icon('palette'), 'Theme'),
-      h('button', { class: 'tbtn', title: 'Reuse this service’s order next week', onclick: saveTemplate }, icon('copy'), 'Save as template'),
-      h('button', { class: 'tbtn', title: 'Go back to an earlier saved version', onclick: showHistory }, h('span', { text: '↺' }), 'Earlier versions'),
-      h('span', { class: 'tsp' }),
-      h('button', { class: 'icon', title: 'Undo (Ctrl+Z)', text: '↶', onclick: () => undoEdit(1) }),
-      h('button', { class: 'icon', title: 'Redo (Ctrl+Shift+Z)', text: '↷', onclick: () => undoEdit(-1) }))));
+    h('h3', { text: svc ? svc.title : 'No service open' })));
   const list = h('div', { class: 'items' }); wireLibDrop(list);
   if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
   else {
@@ -252,7 +244,6 @@ function renderSide() {
       h('span', { class: 'gdot', style: `background:${t.color}`, title: t.label }),
       h('span', { class: 't', text: g.title || t.label }), h('span', { class: 'n', text: g.slides.length }),
       h('span', { class: 'ctl' },
-        h('button', { class: 'icon', title: 'Theme for this item', onclick: (e) => { e.stopPropagation(); pickTheme(g); } }, icon('palette')),
         h('button', { class: 'icon', text: '↑', title: 'Move up', disabled: i === 0, onclick: (e) => { e.stopPropagation(); moveGroup(i, i - 1); } }),
         h('button', { class: 'icon', text: '↓', title: 'Move down', disabled: i === svc.groups.length - 1, onclick: (e) => { e.stopPropagation(); moveGroup(i, i + 1); } }),
         h('button', { class: 'icon', text: '✕', title: 'Remove', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Remove “${g.title || t.label}” from this service?`, 'Remove')) removeGroup(g.id); } })));
@@ -313,12 +304,26 @@ function gettingStarted() {
     step(2, 'Connect the projector', 'Plug it in, then choose which screen shows the slides.', 'Set up displays', showDisplays, false),
     step(3, 'Build your first service', 'Pick songs, scripture and announcements in the order you’ll use them.', 'New service', newServiceDialog, false));
 }
+/** Everything about managing the open service (as opposed to running it) lives here, on the Services page. */
+function serviceOptions() {
+  const b = (ic, label, tip, fn) => h('button', { class: 'btn small', title: tip, onclick: fn }, ic, label);
+  return h('div', { class: 'card svcopts' }, h('div', { class: 'row', style: 'justify-content:space-between;flex-wrap:wrap;gap:8px' },
+    h('div', {}, h('b', { text: S.svc.title }), h('span', { class: 'sub', text: '  ' + (S.svc.date || '') + ' · the open service' })),
+    h('div', { class: 'row', style: 'gap:6px;flex-wrap:wrap' },
+      b(icon('pencil'), 'Rename', 'Change the service name or date', renameService),
+      b(icon('palette'), 'Theme', 'The look of every slide in this service', () => pickTheme(null)),
+      b(icon('copy'), 'Save as template', 'Reuse this service’s order next week', saveTemplate),
+      b(h('span', { text: '↺' }), 'Earlier versions', 'Go back to an earlier saved version', showHistory),
+      b(h('span', { text: '↶' }), 'Undo', 'Undo the last edit (Ctrl+Z)', () => undoEdit(1)),
+      b(h('span', { text: '↷' }), 'Redo', 'Redo (Ctrl+Shift+Z)', () => undoEdit(-1)))));
+}
 function renderHome() {
   const tile = (icon, label, fn) => h('button', { class: 'tile', onclick: fn }, h('span', { class: 'big', text: icon }), label);
   const banner = S.conflict ? conflictBanner() : null;
   $main.replaceChildren(...[
     banner,
     !S.services.length ? gettingStarted() : null,
+    S.svc ? serviceOptions() : null,
     h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
