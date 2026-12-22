@@ -12,6 +12,11 @@
   };
   const el = (tag, props = {}, ...kids) => { const e = document.createElement(tag); for (const [k, v] of Object.entries(props)) { if (k === 'class') e.className = v; else if (k === 'html') e.innerHTML = v; else if (k === 'text') e.textContent = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'style') e.style.cssText = v; else e.setAttribute(k, v); } for (const c of kids.flat()) if (c) e.append(c); return e; };
   const buzz = () => { try { navigator.vibrate && navigator.vibrate(12); } catch { /* */ } };
+  const msgIn = el('input', { type: 'text', maxlength: 140, placeholder: 'Message to the screens…', enterkeyhint: 'send' });
+  const msgSend = () => { const v = msgIn.value.trim(); if (v) send({ action: 'alert', text: v }); msgIn.blur(); };
+  msgIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') msgSend(); });
+  const msgHide = el('button', { class: 'b', text: 'Hide', onclick: () => send({ action: 'alert', text: '' }) });
+  const msgRow = el('div', { class: 'msgrow' }, msgIn, el('button', { class: 'b', text: 'Show', onclick: msgSend }), msgHide);
   const send = (obj) => { if (ws && ws.readyState === 1) { ws.send(JSON.stringify({ type: 'rc', ...obj })); buzz(); } };
 
   function connect() {
@@ -52,7 +57,7 @@
       el('div', { class: 'lbl' }, el('span', { text: c ? c.g.title + (c.s.label ? ' · ' + c.s.label : '') : 'Live' }), el('span', { text: outline && outline.frozen ? 'FROZEN' : outline && outline.countdown ? outline.countdown : '' })),
       el('div', { id: 'now', class: txt.startsWith('—') || !c ? 'dim' : '', text: txt }));
     const next = el('div', { class: 'card' }, el('div', { class: 'lbl', text: 'Next' }), el('div', { id: 'next', text: nextT || '—' }));
-    const L2 = L.mode;
+    const L2 = L.mode; msgHide.classList.toggle('on', !!(outline && outline.alert));
     main.replaceChildren(now, next,
       el('div', { class: 'big' }, el('button', { class: 'b', html: ICON.prev + ' Prev', 'aria-label': 'Previous slide', onclick: () => send({ action: 'prev' }) }), el('button', { class: 'b next', html: ICON.next + ' Next', onclick: () => send({ action: 'next' }) })),
       el('div', { class: 'row4' },
@@ -61,7 +66,8 @@
         el('button', { class: 'b' + (L2 === 'logo' ? ' on' : ''), text: 'Logo', onclick: () => send({ action: 'logo' }) }),
         el('button', { class: 'b' + (outline && outline.frozen ? ' on' : ''), text: 'Freeze', onclick: () => send({ action: 'freeze' }) }),
         el('button', { class: 'b', text: 'Back', onclick: () => send({ action: 'back' }) })),
-      el('div', { class: 'row2' }, el('button', { class: 'b', text: 'Welcome screen', onclick: () => send({ action: 'welcome' }) }), el('button', { class: 'b', text: outline && outline.music && outline.music.on ? 'Stop music' : 'Start music', onclick: () => send({ action: 'music' }) })));
+      el('div', { class: 'row2' }, el('button', { class: 'b', text: 'Welcome screen', onclick: () => send({ action: 'welcome' }) }), el('button', { class: 'b', text: outline && outline.music && outline.music.on ? 'Stop music' : 'Start music', onclick: () => send({ action: 'music' }) })),
+      msgRow);
     // swipe on the card
     let x0 = null; now.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
     now.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 60) send({ action: dx < 0 ? 'next' : 'prev' }); });

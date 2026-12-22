@@ -627,7 +627,7 @@ function attachLive(server, db, bus) {
     bus.on('revoke', () => presence());
   }
   // The phone remote drives whichever operator screen was used most recently, so only one computer reacts.
-  const RC = new Set(['next', 'prev', 'blank', 'clear', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
+  const RC = new Set(['next', 'prev', 'blank', 'clear', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo', 'alert']);
   const operators = () => [...clients].filter((c) => c.role === 'operator' && c.readyState === 1);
   const activeOp = () => { const ops = operators().sort((a, b) => (b.active || 0) - (a.active || 0)); return ops.find((o) => o.outline) || ops[0] || null; };
   const toRemotes = (obj) => { const s = JSON.stringify(obj); for (const c of clients) if (c.role === 'remote' && c.readyState === 1) c.send(s); };
@@ -647,6 +647,7 @@ function attachLive(server, db, bus) {
         if (!m || m.type !== 'rc' || !RC.has(m.action)) return;
         const cmd = { type: 'rc', action: m.action };
         if (m.action === 'goto') { if (typeof m.groupId !== 'string' || typeof m.slideId !== 'string' || m.groupId.length > 40 || m.slideId.length > 40) return; cmd.groupId = m.groupId; cmd.slideId = m.slideId; }
+        if (m.action === 'alert') cmd.text = typeof m.text === 'string' ? m.text.trim().slice(0, 140) : '';
         if (m.action === 'mixMusic' || m.action === 'mixVideo') { const v = Number(m.value); if (!Number.isFinite(v)) return; cmd.value = Math.min(1, Math.max(0, v)); }
         const op = activeOp();
         if (!op) return ws.send(JSON.stringify({ type: 'rcack', ok: false }));

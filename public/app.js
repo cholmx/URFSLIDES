@@ -1122,7 +1122,7 @@ function setAlert(text) {
   const sec = Number(document.getElementById('msgDur') && document.getElementById('msgDur').value) || 0;
   if (text && sec) alertTimer = setTimeout(() => setAlert(''), sec * 1000);
   const b = document.getElementById('msgHide'); if (b) b.classList.toggle('active', !!text);
-  publish({ force: true });
+  publish({ force: true }); scheduleOutline();
 }
 function publish({ force, refresh } = {}) {
   if (S.frozen && !force) return;
@@ -1901,7 +1901,7 @@ function sendOutline() {
     service: S.svc.title,
     groups: S.svc.groups.map((x) => ({ id: x.id, title: x.title || GROUP_TYPES[x.type].label, type: x.type, color: GROUP_TYPES[x.type].color,
       slides: x.slides.map((sl) => ({ id: sl.id, label: sl.label || '', text: (sl.text || '').replace(/\s+/g, ' ').slice(0, short), media: sl.media ? sl.media.type : null, color: x.type === 'song' ? kindColor(sl.kind) : null })) })),
-    live: { groupId: S.live.groupId, slideId: S.live.slideId, mode: S.live.mode }, frozen: S.frozen,
+    live: { groupId: S.live.groupId, slideId: S.live.slideId, mode: S.live.mode }, frozen: S.frozen, alert: S.alert || '',
     music: { on: !!S.music, name: (S.music && S.music.name) || (g && g.music && g.music.name) || '', has: !!(g && g.music) || !!S.music }, mix: S.mix,
     video: !!(cur && cur.slide.media && cur.slide.media.type === 'video' && S.live.mode === 'slide'), videoPaused: S.videoPaused,
     countdown: S.cd ? fmtCountdown(S.cd.target - Date.now()) : '',
@@ -1921,6 +1921,7 @@ function runRemote(m) {
     case 'pause': S.videoPaused = true; sendCmd('pause'); updateAudioUi(); break;
     case 'restart': S.videoPaused = false; sendCmd('restart'); updateAudioUi(); break;
     case 'goto': { const g = groupById(m.groupId); if (g && g.slides.some((x) => x.id === m.slideId)) { S.live.mode = 'slide'; goLive(g.id, m.slideId); if (S.view === 'item') { S.itemId = g.id; renderSide(); renderCenter(); refreshLive(); } } break; }
+    case 'alert': { const i = document.getElementById('msgIn'); if (i) i.value = m.text || ''; setAlert(m.text || ''); break; }
     case 'mixMusic': setMix('music', m.value * 100); break;
     case 'mixVideo': setMix('video', m.value * 100); break;
   }

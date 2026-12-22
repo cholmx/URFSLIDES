@@ -19,7 +19,7 @@ const hex = (n) => [...crypto.getRandomValues(new Uint8Array(n))].map((b) => b.t
 const freshIds = (groups) => groups.map((g) => ({ ...g, id: hex(5), slides: (g.slides || []).map((s) => ({ ...s, id: hex(5) })) }));
 const validEmail = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
 
-const RC = new Set(['next', 'prev', 'blank', 'clear', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo']);
+const RC = new Set(['next', 'prev', 'blank', 'clear', 'logo', 'freeze', 'back', 'welcome', 'music', 'play', 'pause', 'restart', 'goto', 'mixMusic', 'mixVideo', 'alert']);
 
 export function createBackend({ url, anonKey, vsn, fontFetch }) {
   const sb = createClient(url, anonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }, ...(vsn ? { realtime: { vsn } } : {}) });
@@ -143,6 +143,7 @@ export function createBackend({ url, anonKey, vsn, fontFetch }) {
       else if (m.type === 'rc' && RC.has(m.action) && elected()) {
         const cmd = { type: 'rc', action: m.action };
         if (m.action === 'goto') { if (typeof m.groupId !== 'string' || typeof m.slideId !== 'string' || m.groupId.length > 40 || m.slideId.length > 40) return; cmd.groupId = m.groupId; cmd.slideId = m.slideId; }
+        if (m.action === 'alert') cmd.text = typeof m.text === 'string' ? m.text.trim().slice(0, 140) : '';
         if (m.action === 'mixMusic' || m.action === 'mixVideo') { const v = Number(m.value); if (!Number.isFinite(v)) return; cmd.value = Math.min(1, Math.max(0, v)); }
         const now = Date.now(); s.rcTokens = Math.min(30, (s.rcTokens ?? 30) + ((now - (s.rcT0 || now)) / 1000) * 20); s.rcT0 = now; // 20 commands a second, burst of 30
         if (s.rcTokens < 1) return; s.rcTokens -= 1;
