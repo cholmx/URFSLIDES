@@ -1088,6 +1088,8 @@ async function themeEditor(base) {
   const showSize = () => { sizeLbl.textContent = t.size ? t.size + '% of screen height' : 'Auto (as large as fits)'; };
   size.addEventListener('input', showSize); showSize();
   const margin = bind('margin', h('input', { type: 'range', min: 2, max: 30, value: t.margin }), Number);
+  const marginLbl = h('span', { class: 'sub' }); const showMargin = () => { marginLbl.textContent = t.margin + '% on each side'; };
+  margin.addEventListener('input', showMargin); showMargin();
   const gradOnly = [c2, angle].map((el) => el.closest ? el : el);
   const rowC2 = h('label', { class: 'f' }, 'Second color', c2), rowAngle = h('label', { class: 'f' }, 'Angle', angle);
   const imgBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { t.image = m.file; imgBtn.textContent = m.name; redraw(); } } }, S.media.find((m) => m.file === t.image)?.name || (t.image ? 'Picture chosen' : 'Choose a picture…'));
@@ -1105,7 +1107,7 @@ async function themeEditor(base) {
       h('div', { class: 'sub', text: 'A theme is how the words look. Backgrounds are added to slides separately.' }),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text color', color), h('label', { class: 'f' }, 'Font', font)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text size (largest)', size, sizeLbl), h('label', { class: 'f' }, 'Weight', weight)),
-      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Margin', margin), h('div')),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Margin', margin, marginLbl), h('div')),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
       h('div', { class: 'row2' }, h('label', { class: 'chk' }, upper, ' ALL CAPS'), h('label', { class: 'chk' }, shadow, ' Text shadow')), err));
   const buttons = [{ label: 'Cancel', value: null }];
