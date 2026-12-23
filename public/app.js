@@ -404,11 +404,30 @@ async function slidesSettings(g, slides) {
   }
   touch(); renderCenter(); renderSide(); fitPreviews && fitPreviews(); refreshLive();
 }
+/** Type straight into a slide on the dashboard: double-click its words, click away to keep, Esc to undo. */
+function editInline(g, s, card) {
+  const txt = card.querySelector('.txt'); if (!txt || txt.isContentEditable) return;
+  const was = s.text || ''; let cancelled = false;
+  card.draggable = false; try { txt.contentEditable = 'plaintext-only'; } catch { /* older browsers */ } if (!txt.isContentEditable) txt.contentEditable = 'true';
+  txt.classList.add('editing'); txt.focus();
+  const sel = getSelection(); sel.selectAllChildren(txt); sel.collapseToEnd();
+  const done = () => {
+    txt.removeEventListener('blur', done); txt.contentEditable = 'false'; card.draggable = true; txt.classList.remove('editing');
+    const now = cancelled ? was : txt.innerText.replace(/\n+$/, '');
+    if (now === was) { renderCenter(); return; }
+    s.text = now; touch(); renderCenter(); renderSide();
+    if (S.live.slideId === s.id) publish();
+    offerSaveToSong(g, s, was);
+  };
+  txt.addEventListener('blur', done);
+  txt.addEventListener('keydown', (e) => { if (e.key === 'Escape') { cancelled = true; txt.blur(); } e.stopPropagation(); });
+  txt.addEventListener('click', (e) => e.stopPropagation());
+}
 function slideCard(g, s, i) {
   const isSong = g.type === 'song';
   const color = isSong ? kindColor(s.kind) : '#8b93a1';
   const badge = isSong ? (KIND_BADGE[s.kind] || (/\d+/.exec(s.label) || [''])[0]) : String(i + 1);
-  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSel(s.id); return; } S.sel = new Set([s.id]); goLive(g.id, s.id); renderCenter(); }, ondblclick: () => editSlide(g, s) },
+  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSel(s.id); return; } const same = S.sel.size === 1 && S.sel.has(s.id); S.sel = new Set([s.id]); goLive(g.id, s.id); if (!same) renderCenter(); }, ondblclick: (e) => { if (s.media) editSlide(g, s); else editInline(g, s, e.currentTarget); } },
     h('div', { class: 'sh', style: `color:${color}` },
       h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
       h('button', { class: 'pickdot' + (S.sel.has(s.id) ? ' on' : ''), title: 'Select this slide', onclick: (e) => { e.stopPropagation(); toggleSel(s.id); } }, S.sel.has(s.id) ? '✓' : '')),
@@ -892,10 +911,26 @@ async function editSlide(g, s) {
   }
   const r = await modal(isNew ? 'Add slide' : 'Edit slide', body, [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', value: true }]);
   if (!r) return;
-  apply();
+  const was = slide.text; apply();
   if (isNew) g.slides.push(slide);
   touch(); renderCenter(); renderSide();
   if (S.live.slideId === slide.id) publish(); // fix a typo on the live slide without interruption
+  if (!isNew) offerSaveToSong(g, slide, was);
+}
+/** When the words of a song slide are changed in a service, offer to put the same change in the library song. */
+async function offerSaveToSong(g, slide, oldText) {
+  const song = g.type === 'song' && g.songId && S.songs.find((x) => x.id === g.songId);
+  if (!song || !oldText || !oldText.trim() || oldText === slide.text || !slide.text.trim()) return;
+  if (!(await modal('Save to your song library?', h('div', { text: `You changed the words on this slide. Do you also want to change “${song.title}” in your library, so it is right next time?` }), [{ label: 'Only this service', value: false }, { label: 'Save to library', cls: 'primary', value: true }]))) return;
+  const sections = song.sections.map((x) => ({ ...x }));
+  const base = String(slide.label || '').replace(/\s*\(\d+\/\d+\)$/, '');
+  const hit = sections.filter((x) => x.text.includes(oldText)); const sec = hit.find((x) => x.label === base) || hit[0];
+  if (!sec) return toast('Could not find these words in the library song, so it was left as it is.');
+  sec.text = sec.text.replace(oldText, () => slide.text);
+  try {
+    const r = await api('/songs/' + song.id, { method: 'PUT', body: { title: song.title, ccli: song.ccli, copyright: song.copyright, lyrics: sections.map((x) => `${x.label}\n${x.text}`).join('\n\n'), sections, arrangement: song.arrangement, perSlide: song.perSlide } });
+    S.songs = S.songs.map((x) => (x.id === song.id ? r : x)); cache.set('songs', S.songs); toast('Saved to the library');
+  } catch (e) { toast(e.message); }
 }
 
 // ---------- fonts (imported from Google Fonts, stored on our server) ----------
