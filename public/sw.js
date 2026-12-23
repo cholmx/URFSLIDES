@@ -1,7 +1,7 @@
 // Offline shell: network first, fall back to the last good copy.
-const CACHE = 'wp-shell-v71';
+const CACHE = 'wp-shell-v72';
 const MEDIA = 'wp-media'; // filled by the app's "prepare for service" step; kept across versions
-const SHELL = ['/', '/app.js', '/lib.mjs', '/qr.mjs', '/pptx.mjs', '/songimport.mjs', '/config.js', '/styles.css', '/output.html', '/output.js', '/manifest.webmanifest', '/fonts.css'];
+const SHELL = ['/', '/app.js', '/lib.mjs', '/qr.mjs', '/pptx.mjs', '/songimport.mjs', '/config.js', '/styles.css', '/output.html', '/output.js', '/manifest.webmanifest', '/fonts.css', '/ui-fonts.css', '/ui/inter-latin.woff2', '/ui/inter-tight-latin.woff2'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE && k !== MEDIA).map((k) => caches.delete(k)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {

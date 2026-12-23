@@ -8,7 +8,6 @@
   --accent:#0a84ff; --accent-press:#409cff; --ok:#30d158; --warn:#ff9f0a; --danger:#ff453a;
   --shadow:0 10px 40px rgba(0,0,0,.45);
   --thumb:230px;
-  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","Segoe UI Variable","Segoe UI",system-ui,Roboto,sans-serif;
 }
 @media (prefers-color-scheme: light){
   :root:not([data-theme=dark]){
