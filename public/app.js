@@ -450,10 +450,7 @@ function slideCard(g, s, i) {
 const fitAll = () => requestAnimationFrame(() => document.querySelectorAll('.slide .thumb').forEach((t) => {
   const txt = t.querySelector('.txt'); if (!txt) return; // media slides have no text box
   const box = t.querySelector('.box'); const size = fitSlide(box, txt, t._slide || { text: txt.textContent }, { min: 6, max: 60 });
-  const small = size > 0 && box.clientHeight > 0 && size / box.clientHeight < 0.085; // roughly 10+ lines: too small to read from the back
-  let w = t.querySelector('.warnb');
-  if (small && !w) { w = h('span', { class: 'warnb', title: 'A lot of text — it will be small on screen. Consider splitting this slide.' }, icon('warn')); t.append(w); }
-  if (!small && w) w.remove();
+  void size;
 }));
 const fitPreviews = () => requestAnimationFrame(() => document.querySelectorAll('.tprev').forEach((el) => fitText(el.querySelector('.box'), el.querySelector('.txt'), { min: 6, max: 56 })));
 
