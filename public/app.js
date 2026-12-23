@@ -269,8 +269,8 @@ function renderSide() {
     h('div', { class: 'nextline', id: 'nextline' }),
     h('div', { class: 'audio' },
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
-      h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
-      h('label', { class: 'arow' }, h('span', { class: 'alabel', text: 'Video vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.video * 100), oninput: (e) => setMix('video', e.target.value) }))));
+      h('label', { class: 'arow', id: 'mvolRow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
+      h('label', { class: 'arow', id: 'vvolRow' }, h('span', { class: 'alabel', text: 'Video vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.video * 100), oninput: (e) => setMix('video', e.target.value) }))));
   $side.replaceChildren(head, list, $liveWrap); updateAudioUi(); scheduleOutline();
 }
 
@@ -426,13 +426,13 @@ function slideCard(g, s, i) {
       h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
       h('button', { class: 'pickdot' + (S.sel.has(s.id) ? ' on' : ''), title: 'Select this slide', onclick: (e) => { e.stopPropagation(); toggleSel(s.id); } }, S.sel.has(s.id) ? '✓' : '')),
     h('div', { class: 'thumb' },
-      s.media ? mediaThumb(s.media) : h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text }), h('div', { class: 'ref', text: s.ref || '' })),
+      s.media ? mediaThumb(s.media) : h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text || (g.type === 'countdown' ? '10:00' : '') }), h('div', { class: 'ref', text: s.ref || '' })),
       badge && h('span', { class: 'bdg', style: `color:${isSong ? color : '#fff'}`, text: badge })));
   const win = ['looping', 'announcements'].includes(g.type) ? slideWindowLabel(s) : '';
   if (win) { card.querySelector('.thumb').append(h('span', { class: 'win', text: win })); if (!slideActive(s)) card.classList.add('inactive'); }
   if (S.live.slideId === s.id && S.live.mode !== undefined) card.classList.toggle('live', true);
   if (S.sel.has(s.id)) card.classList.add('picked');
-  const th = card.querySelector('.thumb'); th._slide = s;
+  const th = card.querySelector('.thumb'); th._slide = !s.text && !s.media && g.type === 'countdown' ? { ...s, text: '10:00' } : s;
   if (s.media) th.style.background = '#000'; else applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g, s));
   card.dataset.kindcolor = color;
   sortable(card, card.parentNode || document.body, (from, to) => {
@@ -1300,7 +1300,7 @@ function refreshLive() {
   const badge = document.getElementById('livebadge');
   const lt = resolveTheme(cur && cur.group, cur && cur.slide);
   applyTheme(scr, scr.querySelector('.box'), txt, lt, { background: false });
-  const themed = (S.live.mode === 'slide' || S.live.mode === 'clear') && cur;
+  const themed = (S.live.mode === 'slide' || S.live.mode === 'clear' || S.live.mode === 'logo') && cur;
   scr.style.background = themed ? themeCss(lt).background : '#000';
   backdrop(scr, themed && !(cur.slide.media && S.live.mode === 'slide') ? lt : null);
   const holder = scr.querySelector('.pmedia'); const box = scr.querySelector('.box'); const m = S.live.mode === 'slide' && cur && cur.slide.media;
@@ -1728,6 +1728,9 @@ function updateAudioUi() {
   const t = document.getElementById('atrack'), b = document.getElementById('bMusic'); if (!t || !b) return;
   t.textContent = S.music ? S.music.name || 'Playing' : 'Off'; b.replaceChildren(icon(S.music ? 'stop' : 'play'), S.music ? 'Stop' : 'Play');
   const pt = document.getElementById('bPlayT'); if (pt) pt.textContent = S.videoPaused ? 'Play video' : 'Pause video';
+  // volume sliders only matter while there is music or a video: hiding them leaves room for the service list
+  const cur = currentRef(); const vid = !!(cur && cur.slide && cur.slide.media && cur.slide.media.type === 'video' && S.live.mode === 'slide');
+  const mv = document.getElementById('mvolRow'), vv = document.getElementById('vvolRow'); if (mv) mv.style.display = S.music ? '' : 'none'; if (vv) vv.style.display = vid ? '' : 'none';
 }
 
 // ---- offline media prep: cache every referenced file so the service runs with no internet ----

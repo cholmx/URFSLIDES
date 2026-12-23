@@ -198,7 +198,7 @@ async function render(p) {
   } else {
     applyTheme(next, box, txt, t, { background: false });
     backdrop(next, cfg.transparent || !(slide || cleared) ? null : t);
-    next.style.background = cfg.transparent ? 'none' : slide || cleared ? themeCss(t).background : '#000';
+    next.style.background = cfg.transparent ? 'none' : slide || cleared || p.mode === 'logo' ? themeCss(t).background : '#000';
     placeBox(next, box);
     const shown = slide ? slide : p.mode === 'logo' ? { text: p.church || '' } : { text: '' };
     next.classList.add('on'); // visible before measuring
