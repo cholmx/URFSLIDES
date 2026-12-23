@@ -345,7 +345,7 @@ function lookLine(g) {
 }
 function renderItem() {
   const g = curGroup(); const t = GROUP_TYPES[g.type];
-  const grid = h('div', { class: 'grid' });
+  const grid = h('div', { class: 'grid' + (S.sel.size ? ' selecting' : '') });
   g.slides.forEach((s, i) => grid.append(slideCard(g, s, i)));
   grid.append(h('div', { class: 'slide add', onclick: () => editSlide(g, null) }, h('div', { class: 'sh' }, h('span', { class: 'lab', text: '.' })), h('div', { class: 'thumb' }, icon('plus'), 'Add slide')));
   $main.replaceChildren(...[
@@ -365,7 +365,7 @@ function selectionBar(g) {
   const picked = g.slides.filter((s) => S.sel.has(s.id));
   S.sel = new Set(picked.map((s) => s.id));
   if (!g.slides.length) return null;
-  if (!picked.length) return h('div', { class: 'selbar idle' }, h('span', { class: 'sub', text: 'To change a slide, tick the circle on it (tick several to change them together), then press Slide settings.' }));
+  if (!picked.length) return null;
   const n = picked.length;
   return h('div', { class: 'selbar' }, h('b', { text: `${n} slide${n > 1 ? 's' : ''} selected` }),
     h('button', { class: 'btn small primary', onclick: () => (n === 1 ? editSlide(g, picked[0]) : slidesSettings(g, picked)) }, icon('palette'), 'Slide settings'),
@@ -408,7 +408,7 @@ function slideCard(g, s, i) {
   const isSong = g.type === 'song';
   const color = isSong ? kindColor(s.kind) : '#8b93a1';
   const badge = isSong ? (KIND_BADGE[s.kind] || (/\d+/.exec(s.label) || [''])[0]) : String(i + 1);
-  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSel(s.id); return; } if (S.sel.size) { S.sel.clear(); renderCenter(); } goLive(g.id, s.id); }, ondblclick: () => editSlide(g, s) },
+  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSel(s.id); return; } S.sel = new Set([s.id]); goLive(g.id, s.id); renderCenter(); }, ondblclick: () => editSlide(g, s) },
     h('div', { class: 'sh', style: `color:${color}` },
       h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
       h('button', { class: 'pickdot' + (S.sel.has(s.id) ? ' on' : ''), title: 'Select this slide', onclick: (e) => { e.stopPropagation(); toggleSel(s.id); } }, S.sel.has(s.id) ? '✓' : '')),
