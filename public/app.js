@@ -205,7 +205,7 @@ function renderMain() {
       h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find…' }), h('kbd', { text: '/' })),
       h('button', { class: 'btn small', onclick: showDisplays }, icon('display'), 'Displays'),
       h('button', { class: 'btn small', title: 'Account and settings (appearance, team, shortcuts)', text: S.user.name + ' ▾', onclick: showAccount })),
-    (() => { $main = h('div', { class: 'main' }); return $main; })(),
+    (() => { $main = h('div', { class: 'main' }); wireMainDrop($main); return $main; })(),
     (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
   root.replaceChildren(shell);
   renderSide(); renderCenter(); renderFoot(); renderLib(); updateStatus(); refreshLive();
@@ -249,7 +249,6 @@ function renderSide() {
         h('button', { class: 'icon', text: '↓', title: 'Move down', disabled: i === svc.groups.length - 1, onclick: (e) => { e.stopPropagation(); moveGroup(i, i + 1); } }),
         h('button', { class: 'icon', text: '✕', title: 'Remove', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Remove “${g.title || t.label}” from this service?`, 'Remove')) removeGroup(g.id); } })));
       sortable(el, list, (from, to) => moveGroup(svc.groups.findIndex((x) => x.id === from), svc.groups.findIndex((x) => x.id === to)));
-      if (g.type === 'song') mediaDropTarget(el, () => g); // a picture or video dropped on a song becomes its background
       list.append(el);
     });
     list.append(h('button', { class: 'additem', onclick: addItemDialog }, icon('plus'), 'Add to service'));
@@ -351,7 +350,6 @@ function renderItem() {
     h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
     selectionBar(g),
     grid].filter(Boolean));
-  if (!$main._bgwired) { $main._bgwired = true; mediaDropTarget($main, () => { const cg = S.view === 'item' && curGroup(); return cg && cg.type === 'song' ? cg : null; }); } // drop a picture or video here to put it behind the whole song
   fitAll();
 }
 
@@ -634,13 +632,18 @@ function setItemBackground(g, m) {
   touch(); renderCenter(); renderSide(); refreshLive(); if (S.live.groupId === g.id) publish();
   toast(`Background set for “${g.title || 'this item'}”`);
 }
-function mediaDropTarget(el, getG) {
-  el.addEventListener('dragover', (e) => { if (libDragKind !== 'media' || !e.dataTransfer.types.includes(LIB_MIME) || !getG()) return; e.preventDefault(); e.stopPropagation(); el.classList.add('bgover'); });
+/** The middle of the screen takes drops too: songs and verses are added to the end of the playlist; on a song's page a picture or video becomes the background of the whole song. */
+function wireMainDrop(el) {
+  const bgTarget = () => { const g = S.view === 'item' && curGroup(); return g && g.type === 'song' ? g : null; };
+  el.addEventListener('dragover', (e) => { if (!S.svc || !e.dataTransfer.types.includes(LIB_MIME)) return; e.preventDefault(); el.classList.add('bgover'); });
   el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('bgover'); });
   el.addEventListener('drop', (e) => {
-    el.classList.remove('bgover'); const g = getG(); if (libDragKind !== 'media' || !g) return;
-    const raw = e.dataTransfer.getData(LIB_MIME); if (!raw) return; e.preventDefault(); e.stopPropagation();
-    try { const m = S.media.find((x) => x.id === JSON.parse(raw).id); if (m) setItemBackground(g, m); } catch { /* ignore a bad drop */ }
+    el.classList.remove('bgover'); const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return; e.preventDefault();
+    try {
+      const data = JSON.parse(raw), g = bgTarget();
+      if (data.kind === 'media' && g) { const m = S.media.find((x) => x.id === data.id); if (m) setItemBackground(g, m); }
+      else dropToService(data, S.svc.groups.length);
+    } catch { /* ignore a bad drop */ }
   });
 }
 function dropToService(data, index) {
