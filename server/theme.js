@@ -26,7 +26,7 @@ function cleanTheme(t) {
     shadow: t.shadow !== false,
     base: typeof t.base === 'string' && /^preset:[a-z]{2,20}$/.test(t.base) ? t.base : '', // set when this stands in for a built-in preset (an edited or deleted preset)
     hidden: t.hidden === true,
-    margin: Math.round(num(t.margin, 2, 20, 6)),
+    margin: Math.round(num(t.margin, 2, 30, 20)),
     size: Math.round(num(t.size, 0, 30, 0)), // biggest text, as a percent of the screen height; 0 = as large as fits
   };
 }

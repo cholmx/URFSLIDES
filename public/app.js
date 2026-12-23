@@ -1087,7 +1087,7 @@ async function themeEditor(base) {
   const size = bind('size', h('input', { type: 'range', min: 0, max: 30, value: t.size || 0 }), Number);
   const showSize = () => { sizeLbl.textContent = t.size ? t.size + '% of screen height' : 'Auto (as large as fits)'; };
   size.addEventListener('input', showSize); showSize();
-  const margin = bind('margin', h('input', { type: 'range', min: 2, max: 20, value: t.margin }), Number);
+  const margin = bind('margin', h('input', { type: 'range', min: 2, max: 30, value: t.margin }), Number);
   const gradOnly = [c2, angle].map((el) => el.closest ? el : el);
   const rowC2 = h('label', { class: 'f' }, 'Second color', c2), rowAngle = h('label', { class: 'f' }, 'Angle', angle);
   const imgBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { t.image = m.file; imgBtn.textContent = m.name; redraw(); } } }, S.media.find((m) => m.file === t.image)?.name || (t.image ? 'Picture chosen' : 'Choose a picture…'));

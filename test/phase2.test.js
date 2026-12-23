@@ -52,7 +52,7 @@ test.after(() => server.close());
 test('themes: create, validate, update, delete resets default', async () => {
   assert.equal((await call('POST', '/api/themes', { type: 'solid' })).status, 400); // needs a name
   const t = (await call('POST', '/api/themes', { name: 'Warm', type: 'gradient', c1: '#112233', c2: 'not-a-color', angle: 999, font: 'serif', margin: 99, align: 'weird' })).data;
-  assert.match(t.id, /^custom:\d+$/); assert.equal(t.c2, '#0e4a63'); assert.equal(t.angle, 360); assert.equal(t.margin, 20); assert.equal(t.align, 'center');
+  assert.match(t.id, /^custom:\d+$/); assert.equal(t.c2, '#0e4a63'); assert.equal(t.angle, 360); assert.equal(t.margin, 30); assert.equal(t.align, 'center');
   await call('PUT', '/api/church', { defaultTheme: t.id });
   assert.equal((await call('GET', '/api/status')).data.church.defaultTheme, t.id);
   assert.equal((await call('PUT', '/api/church', { defaultTheme: 'evil;drop' })).status, 400);

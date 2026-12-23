@@ -178,17 +178,17 @@ export function fontCss(key) {
   if (typeof key === 'string' && key.startsWith('gf:') && /^[A-Za-z0-9 ]{2,60}$/.test(key.slice(3))) return `"${key.slice(3)}",${FONTS.system.css}`;
   return (FONTS[key] || FONTS.system).css;
 }
-export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, size: 0, margin: 6 };
+export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, size: 0, margin: 20 };
 const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
 export const PRESET_THEMES = [
   mk('midnight', 'Standard', {}),
   mk('sunrise', 'Bold Caps', { uppercase: true, weight: 800 }),
   mk('forest', 'Classic', { font: 'serif', weight: 500 }),
   mk('royal', 'Gold', { color: '#ffd60a', weight: 700 }),
-  mk('slate', 'Large & Bold', { weight: 800, margin: 4 }),
+  mk('slate', 'Large & Bold', { weight: 800, margin: 14 }),
   mk('black', 'Light', { font: 'light', weight: 500 }),
   mk('paper', 'Dark text', { color: '#1c1b19', shadow: false, weight: 600 }),
-  mk('lyrics', 'Lower Left', { align: 'left', valign: 'bottom', font: 'light', weight: 600, margin: 8 }),
+  mk('lyrics', 'Lower Left', { align: 'left', valign: 'bottom', font: 'light', weight: 600, margin: 20 }),
 ];
 /** Themes only describe the words. The picture behind them is chosen per slide, and is plain black until then. */
 export const NO_BACKGROUND = { type: 'solid', c1: '#000000', c2: '#000000', image: '', video: '', dim: 0 };
