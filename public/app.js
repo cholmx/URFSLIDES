@@ -262,7 +262,6 @@ function renderSide() {
       h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L — show your church name', onclick: () => toggleMode('logo') }),
       h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F — keep the screen exactly as it is while you get ready for the next slide', onclick: toggleFreeze }),
       h('button', { class: 'btn pn primary', text: 'Next  ▶', title: 'Next slide (→ or Space)', onclick: () => step(1) })),
-    h('button', { class: 'linkbtn', text: 'What do these buttons do?', onclick: liveHelp }),
     h('div', { class: 'vctl hidden', id: 'vctl' },
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
       h('button', { class: 'btn small', onclick: () => { sendCmd('restart'); S.videoPaused = false; updateAudioUi(); } }, icon('restart'), 'Restart')),
@@ -328,14 +327,6 @@ function renderHome() {
 }
 
 const pruneBar = (el) => { el.querySelectorAll('.grp').forEach((x) => { if (!x.querySelector('button')) x.remove(); }); return el; };
-function liveHelp() {
-  const row = (b, t) => h('div', { class: 'helprow' }, h('b', { text: b }), h('span', { text: t }));
-  modal('What the screen buttons do', h('div', { class: 'helplist' },
-    row('Black', 'Turns the whole screen black. Use it for prayer or when nothing should show. Press again to bring the slide back.'),
-    row('Hide text', 'Hides only the words. The background picture or video stays, so the screen never looks empty.'),
-    row('Logo', 'Shows your church name. Good between parts of the service.'),
-    row('Freeze', 'Keeps the screen exactly as it is, even if you click other slides. Use it while you set up the next part. Press again to go live.')), [{ label: 'Got it', cls: 'primary', value: null }]);
-}
 /** One plain sentence saying where this item's look comes from, so overlapping theme / size settings are never a mystery. */
 function lookLine(g) {
   const t = resolveTheme(g, null); const own = g.slides.filter((s) => !s.media && (s.theme || s.size || (s.look && Object.keys(s.look).length))).length;

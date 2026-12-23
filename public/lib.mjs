@@ -154,8 +154,12 @@ export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) 
     m.style.fontSize = f + 'px';
     return m.scrollHeight <= hv + 1 && m.scrollWidth <= wv * 0.99 + 1; // scroll sizes are whole pixels; a too-long word overflows sideways
   };
-  let lo = minV, hi = Math.min(maxV, hv);
-  if (!fits(hi)) { while (hi - lo > 0.5) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; } hi = lo; }
+  const solve = () => { let lo = minV, hi = Math.min(maxV, hv); if (!fits(hi)) { while (hi - lo > 0.5) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; } hi = lo; } return hi; };
+  // First choice: no line may break, so a long line makes everything smaller. A paragraph with no line breaks of its own would end up
+  // tiny that way, so if that is below 5% of the screen height the lines are allowed to wrap instead.
+  const wrap = m.style.whiteSpace; m.style.whiteSpace = 'pre';
+  let hi = solve();
+  if (hi < 50) { m.style.whiteSpace = wrap; hi = solve(); }
   m.remove();
   const real = hi / k;
   textEl.style.fontSize = real + 'px';
