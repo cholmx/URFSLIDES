@@ -240,7 +240,7 @@ function renderSide() {
     svc.groups.forEach((g, i) => {
       const t = GROUP_TYPES[g.type];
       const el = h('div', { class: 'item' + (S.itemId === g.id && S.view === 'item' ? ' sel' : '') + (S.live.groupId === g.id && S.live.mode === 'slide' ? ' liveitem' : ''), draggable: true, dataset: { id: g.id },
-        onclick: () => { S.itemId = g.id; S.view = 'item'; S.selMode = false; S.sel.clear(); renderMain(); } },
+        onclick: () => { S.itemId = g.id; S.view = 'item'; S.editMode = false; S.sel.clear(); renderMain(); } },
       h('span', { class: 'gdot', style: `background:${t.color}`, title: t.label }),
       h('span', { class: 't', text: g.title || t.label }), h('span', { class: 'n', text: g.slides.length }),
       h('span', { class: 'ctl' },
@@ -345,13 +345,14 @@ function lookLine(g) {
 }
 function renderItem() {
   const g = curGroup(); const t = GROUP_TYPES[g.type];
-  const grid = h('div', { class: 'grid' + (S.sel.size ? ' selecting' : '') });
+  const grid = h('div', { class: 'grid' + (S.editMode ? ' selecting' : '') });
   g.slides.forEach((s, i) => grid.append(slideCard(g, s, i)));
   grid.append(h('div', { class: 'slide add', onclick: () => editSlide(g, null) }, h('div', { class: 'sh' }, h('span', { class: 'lab', text: '.' })), h('div', { class: 'thumb' }, icon('plus'), 'Add slide')));
   $main.replaceChildren(...[
     S.conflict ? conflictBanner() : null,
     h('div', { class: 'view-head' },
-      h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label)),
+      h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
+      ...(g.slides.length ? [h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
     pruneBar(h('div', { class: 'itembar' },
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
     h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
@@ -365,14 +366,15 @@ function selectionBar(g) {
   const picked = g.slides.filter((s) => S.sel.has(s.id));
   S.sel = new Set(picked.map((s) => s.id));
   if (!g.slides.length) return null;
-  if (!picked.length) return null;
+  if (!S.editMode) return null;
+  if (!picked.length) return h('div', { class: 'selbar' }, h('b', { text: 'Pick the slides to change' }), h('button', { class: 'btn small', onclick: () => { S.sel = new Set(g.slides.map((x) => x.id)); renderCenter(); } }, 'Select all'), h('button', { class: 'btn small', onclick: () => { S.editMode = false; renderCenter(); } }, 'Done'));
   const n = picked.length;
   return h('div', { class: 'selbar' }, h('b', { text: `${n} slide${n > 1 ? 's' : ''} selected` }),
     h('button', { class: 'btn small primary', onclick: () => (n === 1 ? editSlide(g, picked[0]) : slidesSettings(g, picked)) }, icon('palette'), 'Slide settings'),
     h('button', { class: 'btn small', onclick: () => { for (const p of [...picked].reverse()) { const i = g.slides.indexOf(p); g.slides.splice(i + 1, 0, { ...p, id: uid() }); } S.sel.clear(); touch(); renderCenter(); renderSide(); } }, 'Duplicate'),
     h('button', { class: 'btn small', onclick: async () => { if (!(await confirmBox(`Delete ${n} slide${n > 1 ? 's' : ''}?`, 'Delete'))) return; g.slides = g.slides.filter((x) => !S.sel.has(x.id)); S.sel.clear(); touch(); renderCenter(); renderSide(); } }, 'Delete'),
     h('button', { class: 'btn small', onclick: () => { S.sel = new Set(g.slides.map((x) => x.id)); renderCenter(); } }, 'Select all'),
-    h('button', { class: 'btn small', onclick: () => { S.sel.clear(); renderCenter(); } }, 'Clear'));
+    h('button', { class: 'btn small', onclick: () => { S.sel.clear(); S.editMode = false; renderCenter(); } }, 'Done'));
 }
 /** Settings for several slides at once: which theme they use and what is behind the words. */
 async function slidesSettings(g, slides) {
@@ -427,7 +429,7 @@ function slideCard(g, s, i) {
   const isSong = g.type === 'song';
   const color = isSong ? kindColor(s.kind) : '#8b93a1';
   const badge = isSong ? (KIND_BADGE[s.kind] || (/\d+/.exec(s.label) || [''])[0]) : String(i + 1);
-  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey) { toggleSel(s.id); return; } const same = S.sel.size === 1 && S.sel.has(s.id); S.sel = new Set([s.id]); goLive(g.id, s.id); if (!same) renderCenter(); }, ondblclick: (e) => { if (s.media) editSlide(g, s); else editInline(g, s, e.currentTarget); } },
+  const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (S.editMode || e.ctrlKey || e.metaKey || e.shiftKey) { S.editMode = true; toggleSel(s.id); return; } goLive(g.id, s.id); }, ondblclick: (e) => { if (s.media) editSlide(g, s); else editInline(g, s, e.currentTarget); } },
     h('div', { class: 'sh', style: `color:${color}` },
       h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
       h('button', { class: 'pickdot' + (S.sel.has(s.id) ? ' on' : ''), title: 'Select this slide', onclick: (e) => { e.stopPropagation(); toggleSel(s.id); } }, S.sel.has(s.id) ? '✓' : '')),
