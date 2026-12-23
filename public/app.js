@@ -548,12 +548,31 @@ async function songDialog(song) {
   });
   draw();
   const err = h('div', { class: 'err' });
-  const body = h('div', { style: 'display:flex;flex-direction:column;gap:14px;min-width:min(600px,86vw)' },
+  // live view of the slides these lyrics will make, in the order the song plays
+  const spHead = h('div', { class: 'sub', style: 'margin-bottom:8px' }), spGrid = h('div', { class: 'sprev' });
+  let spTimer = 0;
+  function drawSlides() {
+    const slides = sectionsToSlides(sections, Number(f.per.value) || 4, arr.map((a) => a.idx), null);
+    spHead.textContent = slides.length ? `Slides — ${slides.length} in this song` : 'Slides will show here as you type';
+    const theme = resolveTheme(null, null);
+    spGrid.replaceChildren(...slides.map((sl, i) => {
+      const txt = h('div', { class: 'txt', text: sl.text }), box = h('div', { class: 'box' }, txt), scr = h('div', { class: 'screen tprev' }, box);
+      applyTheme(scr, box, txt, theme);
+      return h('div', { class: 'spc' }, h('div', { class: 'sub spl', style: `color:${kindColor(sl.kind)}`, text: `${i + 1} · ${sl.label}` }), scr);
+    }));
+    requestAnimationFrame(() => spGrid.querySelectorAll('.tprev').forEach((el) => fitText(el.querySelector('.box'), el.querySelector('.txt'))));
+  }
+  const queueSlides = () => { clearTimeout(spTimer); spTimer = setTimeout(drawSlides, 120); };
+  f.lyrics.addEventListener('input', queueSlides); f.per.addEventListener('change', drawSlides);
+  const origDraw = draw; draw = function () { origDraw(); queueSlides(); };
+  const body = h('div', { class: 'songed' }, h('div', { class: 'songed-form', style: 'display:flex;flex-direction:column;gap:14px;min-width:0' },
     h('label', { class: 'f' }, 'Title', f.title),
     h('div', { style: 'display:grid;grid-template-columns:1fr 2fr 1fr;gap:10px' }, h('label', { class: 'f' }, 'CCLI #', f.ccli), h('label', { class: 'f' }, 'Copyright', f.copy), h('label', { class: 'f' }, 'Per slide', f.per)),
     h('label', { class: 'f' }, 'Lyrics', f.lyrics, h('span', { class: 'sub', text: 'Separate sections with a blank line and start each with its name (Verse 1, Chorus, Bridge). To repeat a section, just add its name again, or drag it into the arrangement below.' })),
     h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Arrangement — the order this song plays (drag to reorder, × to remove)' }), arrBox),
-    h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Add a section' }), palette), err);
+    h('div', {}, h('div', { class: 'sub', style: 'margin-bottom:6px', text: 'Add a section' }), palette), err),
+    h('div', { class: 'songed-prev' }, spHead, spGrid));
+  drawSlides();
   const btns = [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', action: async () => {
     if (!f.title.value.trim()) { err.textContent = 'Please enter a title.'; return false; }
     if (!sections.length) { err.textContent = 'Add some lyrics first.'; return false; }
