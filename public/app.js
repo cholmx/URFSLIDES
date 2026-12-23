@@ -1013,8 +1013,7 @@ async function removeFont(f) {
 function themePreview(t, text = 'Amazing grace\nhow sweet the sound') {
   const txt = h('div', { class: 'txt', text }); const box = h('div', { class: 'box' }, txt);
   const el = h('div', { class: 'screen tprev' }, box);
-  const dark = /^#?(1|2|3)/i.test(String((t && t.color) || '#fff').replace('#', ''));
-  applyTheme(el, box, txt, { ...textOnly(t), c1: dark ? '#f2f2f7' : '#1c1c1e', c2: dark ? '#f2f2f7' : '#1c1c1e' }, { video: true });
+  applyTheme(el, box, txt, textOnly(t), { video: true });
   return el;
 }
 function themeCard(t, { selected, onclick, badge } = {}) {
@@ -1085,7 +1084,7 @@ async function themeEditor(base) {
   const t = { ...THEME_BASE, ...(base || {}) };
   if (!base) t.name = 'My theme';
   const prev = themePreview(t);
-  const redraw = () => { const dk = /^#?[123]/.test(String(t.color || '#fff').replace('#', '')); applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), { ...textOnly(t), c1: dk ? '#f2f2f7' : '#1c1c1e', c2: dk ? '#f2f2f7' : '#1c1c1e' }, { video: true }); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
+  const redraw = () => { applyTheme(prev, prev.querySelector('.box'), prev.querySelector('.txt'), textOnly(t), { video: true }); fitText(prev.querySelector('.box'), prev.querySelector('.txt'), { min: 6, max: 70 }); };
   const bind = (key, el, parse = (v) => v) => { el.addEventListener('input', () => { t[key] = parse(el.type === 'checkbox' ? el.checked : el.value); redraw(); sync(); }); return el; };
   const name = h('input', { type: 'text', value: t.name, oninput: (e) => { t.name = e.target.value; } });
   const type = bind('type', h('select', {}, h('option', { value: 'gradient', text: 'Gradient', selected: t.type === 'gradient' }), h('option', { value: 'solid', text: 'Solid color', selected: t.type === 'solid' }), h('option', { value: 'image', text: 'Picture', selected: t.type === 'image' }), h('option', { value: 'video', text: 'Video (MP4, loops)', selected: t.type === 'video' })));

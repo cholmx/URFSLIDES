@@ -192,7 +192,9 @@ export const PRESET_THEMES = [
 ];
 /** Themes only describe the words. The picture behind them is chosen per slide, and is plain black until then. */
 export const NO_BACKGROUND = { type: 'solid', c1: '#000000', c2: '#000000', image: '', video: '', dim: 0 };
-export const textOnly = (t) => ({ ...t, ...NO_BACKGROUND });
+/** Plain background that contrasts with the words: black behind light text, off-white behind dark text. */
+const plainFor = (color) => { const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(color || '#ffffff')); const lum = m ? (0.299 * parseInt(m[1], 16) + 0.587 * parseInt(m[2], 16) + 0.114 * parseInt(m[3], 16)) / 255 : 1; return lum > 0.5 ? '#000000' : '#f4f4f1'; };
+export const textOnly = (t) => { const c = plainFor(t && t.color); return { ...t, ...NO_BACKGROUND, c1: c, c2: c }; };
 export const DEFAULT_THEME_ID = 'preset:midnight';
 export const DEFAULT_THEME = PRESET_THEMES[0];
 
