@@ -59,9 +59,12 @@ export function parseLyrics(raw) {
   const sections = [];
   const counts = {};
   const lastByKind = {};
+  const hasLabels = blocks.some((b) => LABEL_RE.test(b.split('\n')[0]));
   for (const block of blocks) {
     const lines = block.split('\n');
     const m = LABEL_RE.exec(lines[0]);
+    // Once lyrics use labels, a blank line with no label is just a new slide inside the section above it.
+    if (!m && hasLabels && sections.length) { const prev = sections[sections.length - 1]; prev.text += '\n\n' + block; continue; }
     let kind = 'verse', label = '', body = block;
     if (m) {
       kind = kindFromWord(m[1]);
@@ -95,9 +98,11 @@ export function sectionsToSlides(sections, maxLines = 4, order = null, footer = 
   const seq = order && order.length ? order.filter((i) => sections[i]).map((i) => sections[i]) : sections;
   const slides = [];
   for (const s of seq) {
-    const lines = s.text.split('\n');
     const parts = [];
-    for (let i = 0; i < lines.length; i += maxLines) parts.push(lines.slice(i, i + maxLines).join('\n'));
+    for (const chunk of s.text.split(/\n\s*\n/).filter((c) => c.trim())) { // a blank line inside a section always starts a new slide
+      const lines = chunk.split('\n');
+      for (let i = 0; i < lines.length; i += maxLines) parts.push(lines.slice(i, i + maxLines).join('\n'));
+    }
     parts.forEach((text, i) => slides.push({
       id: uid(), kind: s.kind, text,
       label: parts.length > 1 ? `${s.label} (${i + 1}/${parts.length})` : s.label,

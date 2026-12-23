@@ -519,7 +519,7 @@ async function songDialog(song) {
     lyrics: h('textarea', { rows: 11, placeholder: 'Paste lyrics. Separate sections with a blank line.\nStart a section with a label like “Verse 1”, “Chorus” or “Bridge”.\nWrite just “Chorus” later to repeat it.', value: song ? song.lyrics : '' }),
   };
   let sections = parseLyrics(f.lyrics.value);
-  let arr = ((song && song.arrangement && song.arrangement.length) ? song.arrangement : sections.map((_, i) => i)).map((idx) => ({ id: uid(), idx }));
+  let arr = ((song && song.arrangement && song.arrangement.length && (song.sections || []).length === sections.length) ? song.arrangement : sections.map((_, i) => i)).map((idx) => ({ id: uid(), idx })); // if the lyrics now split into different sections, start the order afresh
   const arrBox = h('div', { class: 'sections arr' }), palette = h('div', { class: 'sections' });
   const isIdentity = () => arr.length === sections.length && arr.every((a, i) => a.idx === i);
   const chip = (sec, extra = {}) => h('span', { class: 'chip', style: `color:${kindColor(sec.kind)}`, ...extra }, sec.label);
