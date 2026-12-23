@@ -57,6 +57,7 @@ function cleanGroups(groups) {
     music: cleanMusic(g && g.music),
     loop: cleanLoop(g && g.loop),
     countdown: cleanCountdown(g && g.countdown),
+    look: cleanLook(g && g.look), // a background (or other look) for every slide of the item
     notes: str(g && g.notes, 2000),
     slides: Array.isArray(g && g.slides) ? g.slides.slice(0, 500).map((s) => ({
       id: str(s && s.id, 40), text: str(s && s.text, 4000),

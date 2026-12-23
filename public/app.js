@@ -124,7 +124,8 @@ function resolveTheme(g, s) {
   const own = s && s.theme && themeById(s.theme); // a slide's own theme beats its item's
   const t = own || (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME;
   const base = textOnly(g && g.size && !own ? { ...t, size: g.size } : t); // themes are text only; the background comes from the slide's own look
-  return s && s.look && Object.keys(s.look).length ? { ...base, ...s.look } : base; // an item's own text size beats its theme's (a slide's own beats both)
+  const withGroup = g && g.look && Object.keys(g.look).length ? { ...base, ...g.look } : base; // an item's background goes under each slide's own look
+  return s && s.look && Object.keys(s.look).length ? { ...withGroup, ...s.look } : withGroup; // an item's own text size beats its theme's (a slide's own beats both)
 }
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s.endsWith('Z') ? '' : 'Z')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
 
@@ -248,6 +249,7 @@ function renderSide() {
         h('button', { class: 'icon', text: '↓', title: 'Move down', disabled: i === svc.groups.length - 1, onclick: (e) => { e.stopPropagation(); moveGroup(i, i + 1); } }),
         h('button', { class: 'icon', text: '✕', title: 'Remove', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Remove “${g.title || t.label}” from this service?`, 'Remove')) removeGroup(g.id); } })));
       sortable(el, list, (from, to) => moveGroup(svc.groups.findIndex((x) => x.id === from), svc.groups.findIndex((x) => x.id === to)));
+      if (g.type === 'song') mediaDropTarget(el, () => g); // a picture or video dropped on a song becomes its background
       list.append(el);
     });
     list.append(h('button', { class: 'additem', onclick: addItemDialog }, icon('plus'), 'Add to service'));
@@ -349,6 +351,7 @@ function renderItem() {
     h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
     selectionBar(g),
     grid].filter(Boolean));
+  if (!$main._bgwired) { $main._bgwired = true; mediaDropTarget($main, () => { const cg = S.view === 'item' && curGroup(); return cg && cg.type === 'song' ? cg : null; }); } // drop a picture or video here to put it behind the whole song
   fitAll();
 }
 
@@ -617,7 +620,29 @@ function addMediaToService(m, index) {
 
 // ---------- library panel: songs, scripture and media beside the service; click or drag to add ----------
 const LIB_MIME = 'application/x-wp-lib';
-const libDrag = (e, data) => { e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData(LIB_MIME, JSON.stringify(data)); e.dataTransfer.setData('text/plain', ''); dragId = null; };
+let libDragKind = ''; document.addEventListener('dragend', () => { libDragKind = ''; });
+const libDrag = (e, data) => { libDragKind = data.kind; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData(LIB_MIME, JSON.stringify(data)); e.dataTransfer.setData('text/plain', ''); dragId = null; };
+/** Drop a picture or video from the Library on a song: it becomes the background of every slide in that song. */
+function setItemBackground(g, m) {
+  const isVid = /\.(mp4|webm)$/i.test(m.file), isImg = /\.(jpe?g|png|gif|webp)$/i.test(m.file);
+  if (!isVid && !isImg) return toast(m.type === 'audio' ? 'That is music, not a picture or video.' : 'Use a picture, or an MP4 or WebM video.');
+  const BG = ['type', 'c1', 'c2', 'image', 'video', 'dim', 'angle'];
+  const look = { ...(g.look || {}) }; for (const k of BG) delete look[k];
+  Object.assign(look, isVid ? { type: 'video', video: m.file, dim: 35 } : { type: 'image', image: m.file, dim: 35 });
+  g.look = look;
+  for (const x of g.slides) if (x.look) { const l = { ...x.look }; for (const k of BG) delete l[k]; if (Object.keys(l).length) x.look = l; else delete x.look; }
+  touch(); renderCenter(); renderSide(); refreshLive(); if (S.live.groupId === g.id) publish();
+  toast(`Background set for “${g.title || 'this item'}”`);
+}
+function mediaDropTarget(el, getG) {
+  el.addEventListener('dragover', (e) => { if (libDragKind !== 'media' || !e.dataTransfer.types.includes(LIB_MIME) || !getG()) return; e.preventDefault(); e.stopPropagation(); el.classList.add('bgover'); });
+  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('bgover'); });
+  el.addEventListener('drop', (e) => {
+    el.classList.remove('bgover'); const g = getG(); if (libDragKind !== 'media' || !g) return;
+    const raw = e.dataTransfer.getData(LIB_MIME); if (!raw) return; e.preventDefault(); e.stopPropagation();
+    try { const m = S.media.find((x) => x.id === JSON.parse(raw).id); if (m) setItemBackground(g, m); } catch { /* ignore a bad drop */ }
+  });
+}
 function dropToService(data, index) {
   if (data.kind === 'song') { const s = S.songs.find((x) => x.id === data.id); if (s) addSongToService(s, index); }
   else if (data.kind === 'scripture') addScriptureToService(data.ref, data.t, index);
