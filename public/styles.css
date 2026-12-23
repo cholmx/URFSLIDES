@@ -395,7 +395,7 @@ input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
 }
 @media (max-width:900px){.shell,.shell.withlib{grid-template-columns:240px minmax(0,1fr)}.tiles{grid-template-columns:repeat(2,1fr)!important}}
 
-.sled{display:flex;flex-direction:column;gap:12px;width:min(760px,88vw)}
+.sled{display:flex;flex-direction:column;gap:12px;width:min(760px,88vw,max(420px,calc((100vh - 500px) * 1.78)))}
 .sled-wrap .screen{box-shadow:0 0 0 1px var(--line),0 12px 30px rgba(0,0,0,.3)}
 .sled-prev .txt{outline:none;cursor:text;min-height:1em}
 .sled-prev .txt:empty::before{content:attr(data-ph);opacity:.45}
@@ -406,7 +406,7 @@ input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
 .tbb{min-width:32px;height:32px;border-radius:8px;border:1px solid var(--line);background:var(--fill);font:inherit;cursor:pointer;padding:0 8px}
 .tbb.on{background:var(--accent);color:#fff;border-color:var(--accent)}
 .tbsep{width:1px;height:22px;background:var(--line);margin:0 2px}.tbsize{display:flex;align-items:center;gap:6px;margin-left:auto}
-.sled{width:min(640px,88vw)}
+.sled{width:min(640px,88vw,max(420px,calc((100vh - 500px) * 1.78)))}
 .sled-prev .txt:empty::before{font-size:.3em}
 
 .msgbox{display:flex;flex-direction:column;gap:6px;margin-top:8px}
@@ -436,4 +436,4 @@ input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
 
 .bgover{outline:3px dashed var(--accent);outline-offset:-3px;background:rgba(10,132,255,.08)}
 
-.dlg-b{overflow-x:hidden}
+.dlg-b{overflow-x:hidden;max-height:78vh}
