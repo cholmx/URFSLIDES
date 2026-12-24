@@ -484,21 +484,26 @@ async function slidesSettings(g, slides) {
 /** Type straight into a slide on the dashboard: double-click its words, click away to keep, Esc to undo. */
 function editInline(g, s, card) {
   const txt = card.querySelector('.txt'); if (!txt || txt.isContentEditable) return;
-  const was = s.text || ''; let cancelled = false;
-  card.draggable = false; try { txt.contentEditable = 'plaintext-only'; } catch { /* older browsers */ } if (!txt.isContentEditable) txt.contentEditable = 'true';
-  txt.classList.add('editing'); txt.focus();
+  const ref = card.querySelector('.ref'); const hasRef = !!ref && g.type !== 'song' && (s.kind === 'quote' || s.kind === 'scripture' || !!s.ref); // the name / reference line can be changed or cleared too
+  const was = s.text || '', wasRef = s.ref || ''; let cancelled = false;
+  const editable = (el) => { try { el.contentEditable = 'plaintext-only'; } catch { /* older browsers */ } if (!el.isContentEditable) el.contentEditable = 'true'; el.classList.add('editing'); };
+  card.draggable = false; editable(txt);
+  if (hasRef) { ref.style.display = ''; ref.textContent = wasRef; ref.dataset.ph = s.kind === 'quote' ? 'Who said it' : 'Reference'; editable(ref); }
+  txt.focus();
   const sel = getSelection(); sel.selectAllChildren(txt); sel.collapseToEnd();
   const done = () => {
-    txt.removeEventListener('blur', done); txt.contentEditable = 'false'; card.draggable = true; txt.classList.remove('editing');
-    const now = cancelled ? was : txt.innerText.replace(/\n+$/, '');
-    if (now === was) { renderCenter(); return; }
-    s.text = now; touch(); renderCenter(); renderSide();
+    txt.removeEventListener('focusout', out); if (hasRef) ref.removeEventListener('focusout', out);
+    txt.contentEditable = 'false'; txt.classList.remove('editing'); if (hasRef) { ref.contentEditable = 'false'; ref.classList.remove('editing'); } card.draggable = true;
+    const now = cancelled ? was : txt.innerText.replace(/\n+$/, ''), nowRef = hasRef && !cancelled ? ref.innerText.replace(/\s+/g, ' ').trim() : wasRef;
+    if (now === was && nowRef === wasRef) { renderCenter(); return; }
+    s.text = now; if (hasRef) s.ref = nowRef; touch(); renderCenter(); renderSide();
     if (S.live.slideId === s.id) publish();
     offerSaveToSong(g, s, was);
   };
-  txt.addEventListener('blur', done);
-  txt.addEventListener('keydown', (e) => { if (e.key === 'Escape') { cancelled = true; txt.blur(); } e.stopPropagation(); });
-  txt.addEventListener('click', (e) => e.stopPropagation());
+  const out = (e) => { if (e.relatedTarget && (e.relatedTarget === txt || e.relatedTarget === ref)) return; done(); };
+  const keys = (e) => { if (e.key === 'Escape') { cancelled = true; document.activeElement && document.activeElement.blur(); } e.stopPropagation(); };
+  txt.addEventListener('focusout', out); txt.addEventListener('keydown', keys); txt.addEventListener('click', (e) => e.stopPropagation());
+  if (hasRef) { ref.addEventListener('focusout', out); ref.addEventListener('keydown', keys); ref.addEventListener('click', (e) => e.stopPropagation()); }
 }
 function slideCard(g, s, i) {
   const isSong = g.type === 'song';
@@ -1442,18 +1447,22 @@ function publish({ force, refresh } = {}) {
 function liveEdit() {
   const cur = currentRef(); const txt = document.getElementById('livetxt');
   if (!cur || !txt || S.live.mode !== 'slide' || cur.slide.media || S.frozen || txt.isContentEditable) return;
-  const original = cur.slide.text; let cancelled = false;
-  txt.contentEditable = 'plaintext-only'; txt.classList.add('editing'); txt.focus();
+  const ref = document.querySelector('#livescreen .ref'); const sl = cur.slide;
+  const hasRef = !!ref && cur.group.type !== 'song' && (sl.kind === 'quote' || sl.kind === 'scripture' || !!sl.ref); // the name / reference can be changed or cleared as well
+  const original = sl.text, originalRef = sl.ref || ''; let cancelled = false;
+  const editable = (el) => { try { el.contentEditable = 'plaintext-only'; } catch { /* older browsers */ } if (!el.isContentEditable) el.contentEditable = 'true'; el.classList.add('editing'); };
+  editable(txt); if (hasRef) { ref.style.display = ''; ref.textContent = originalRef; ref.dataset.ph = sl.kind === 'quote' ? 'Who said it' : 'Reference'; editable(ref); }
+  txt.focus();
   const range = document.createRange(); range.selectNodeContents(txt); range.collapse(false); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(range);
-  const onKey = (e) => { if (e.key === 'Escape') { cancelled = true; txt.blur(); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) txt.blur(); e.stopPropagation(); };
-  const onBlur = () => {
-    txt.removeEventListener('keydown', onKey); txt.removeEventListener('blur', onBlur);
-    txt.contentEditable = 'false'; txt.classList.remove('editing');
-    const v = txt.innerText.replace(/\n+$/, '');
-    if (!cancelled && v !== original && S.svc) { cur.slide.text = v; touch(); publish(); renderCenter(); toast('Live text updated'); }
+  const onKey = (e) => { if (e.key === 'Escape') { cancelled = true; document.activeElement && document.activeElement.blur(); } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) document.activeElement && document.activeElement.blur(); e.stopPropagation(); };
+  const onOut = (e) => {
+    if (e.relatedTarget && (e.relatedTarget === txt || e.relatedTarget === ref)) return;
+    for (const el of [txt, ref]) if (el) { el.removeEventListener('keydown', onKey); el.removeEventListener('focusout', onOut); el.contentEditable = 'false'; el.classList.remove('editing'); }
+    const v = txt.innerText.replace(/\n+$/, ''), vr = hasRef ? ref.innerText.replace(/\s+/g, ' ').trim() : originalRef;
+    if (!cancelled && (v !== original || vr !== originalRef) && S.svc) { sl.text = v; if (hasRef) sl.ref = vr; touch(); publish(); renderCenter(); toast('Live text updated'); }
     refreshLive();
   };
-  txt.addEventListener('keydown', onKey); txt.addEventListener('blur', onBlur);
+  for (const el of [txt, ref]) if (el && (el === txt || hasRef)) { el.addEventListener('keydown', onKey); el.addEventListener('focusout', onOut); }
 }
 function refreshLive() {
   const scr = document.getElementById('livescreen'); if (!scr) return;

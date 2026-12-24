@@ -472,3 +472,5 @@ hr{align-self:stretch;width:100%;height:0;border:0;border-top:1px solid var(--li
 .cardbtns{display:inline-flex;align-items:center;gap:6px}.editdot{visibility:hidden;border:0;background:transparent;color:var(--sub);font-size:14px;cursor:pointer;padding:0 2px}.slide:hover .editdot{visibility:visible}.editdot:hover{color:var(--text)}.grid.selecting .editdot{display:none}
 
 input[type=number]{width:100px}
+
+.ref.editing{outline:2px solid var(--accent);outline-offset:3px;border-radius:4px;cursor:text;min-width:3em;pointer-events:auto}.ref[data-ph]:empty::before{content:attr(data-ph);opacity:.5}
