@@ -429,7 +429,7 @@ function renderItem() {
       ...(g.slides.length ? [h('button', { class: 'btn small', title: 'Choose the theme and background for every slide in this item', text: 'Style all', onclick: () => slidesSettings(g, g.slides) }), h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
     pruneBar(h('div', { class: 'itembar' },
     h('div', { class: 'grp' }, g.type !== 'song' && h('button', { class: 'btn small primary', title: 'Add a slide, a Bible verse, pictures, or text', onclick: (e) => popMenu(e.currentTarget, [['Slide', 'Type a new slide', () => editSlide(g, null)], ['Bible verse', 'Look up a passage', () => scriptureDialog(g)], ['Photo / video', 'From your media files', () => addMediaSlides(g)], ['Paste text', 'Turn notes into slides', () => pasteSlides(g)], ['Import file', 'PowerPoint or text file', () => importSlidesDialog(g)]], 'left') }, icon('plus'), 'Add ▾')),
-    h('div', { class: 'grp' }, h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: 'Background music that plays while this item is on screen', onclick: () => musicDialog(g) }, icon('play'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
+    h('div', { class: 'grp' }, h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: 'Background music that plays while this item is on screen', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
     selectionBar(g),
     emptyPrompt,
     grid].filter(Boolean));
@@ -463,7 +463,7 @@ async function slidesSettings(g, slides) {
   const dim = h('input', { type: 'range', min: 0, max: 85, value: 0 }), dimRow = h('label', { class: 'f' }, 'Darken the picture (optional)', dim);
   const sync = () => { col.style.display = bgSel.value === 'solid' ? '' : 'none'; picBtn.style.display = bgSel.value === 'image' ? '' : 'none'; vidBtn.style.display = bgSel.value === 'video' ? '' : 'none'; dimRow.style.display = bgSel.value === 'image' || bgSel.value === 'video' ? '' : 'none'; };
   bgSel.onchange = sync; sync();
-  const r = await modal(`Settings for ${slides.length} slides`, h('div', { class: 'scrip', style: 'min-width:min(460px,86vw)' },
+  const r = await modal(`Style ${slides.length === 1 ? 'this slide' : slides.length + ' slides'}`, h('div', { class: 'scrip', style: 'min-width:min(460px,86vw)' },
     h('label', { class: 'f' }, 'Theme (how the words look)', themeSel), h('label', { class: 'f' }, 'Background', bgSel, col, picBtn, vidBtn), dimRow),
     [{ label: 'Cancel', value: null }, { label: 'Apply', cls: 'primary', value: true, action: () => {
       if (bgSel.value === 'image' && !pic) { toast('Choose a picture first.'); return false; }
@@ -507,7 +507,8 @@ function slideCard(g, s, i) {
   const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (S.editMode || e.ctrlKey || e.metaKey || e.shiftKey) { S.editMode = true; toggleSel(s.id); return; } goLive(g.id, s.id); }, ondblclick: (e) => { if (s.media) editSlide(g, s); else editInline(g, s, e.currentTarget); } },
     h('div', { class: 'sh', style: `color:${color}` },
       h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
-      h('button', { class: 'pickdot' + (S.sel.has(s.id) ? ' on' : ''), title: 'Select this slide', onclick: (e) => { e.stopPropagation(); toggleSel(s.id); } }, S.sel.has(s.id) ? '✓' : '')),
+      h('span', { class: 'cardbtns' }, h('button', { class: 'editdot', title: 'Edit this slide', text: '✎', onclick: (e) => { e.stopPropagation(); editSlide(g, s); } }),
+      h('button', { class: 'pickdot' + (S.sel.has(s.id) ? ' on' : ''), title: 'Select this slide', onclick: (e) => { e.stopPropagation(); toggleSel(s.id); } }, S.sel.has(s.id) ? '✓' : ''))),
     h('div', { class: 'thumb' },
       s.media ? mediaThumb(s.media) : h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text || (g.type === 'countdown' ? '10:00' : '') }), h('div', { class: 'ref', text: s.ref || '' })),
       badge && h('span', { class: 'bdg', style: `color:${isSong ? color : '#fff'}`, text: badge })));
@@ -1370,7 +1371,7 @@ function tickTimer() {
 }
 setInterval(tickTimer, 1000);
 function goLive(groupId, slideId, { noHistory } = {}) {
-  if (S.frozen) return toast('Output is frozen — press F to unfreeze');
+  if (S.frozen) return toast('The screen is on hold — click Release to carry on.');
   const prev = S.live.slideId;
   if (!noHistory && prev && prev !== slideId) { S.history.push({ groupId: S.live.groupId, slideId: prev }); if (S.history.length > 50) S.history.shift(); }
   const prevGroup = S.live.groupId;
@@ -1477,7 +1478,7 @@ function refreshLive() {
   document.getElementById('bBlank').classList.toggle('active', S.live.mode === 'blank');
   document.getElementById('bClear').classList.toggle('active', S.live.mode === 'clear');
   document.getElementById('bLogo').classList.toggle('active', S.live.mode === 'logo');
-  document.getElementById('bFreeze').classList.toggle('activew', S.frozen);
+  document.getElementById('bFreeze').classList.toggle('activew', S.frozen); document.getElementById('bFreeze').textContent = S.frozen ? 'Release' : 'Hold';
   const flat = S.svc ? flattenService(S.svc.groups) : []; const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id);
   document.getElementById('livepos').textContent = cur ? `${idx + 1} / ${flat.length}` : '';
   const nx = idx >= 0 ? flat[idx + 1] : null;
@@ -1830,7 +1831,7 @@ async function scriptureDialog(g) {
   const body = h('div', { class: 'scrip' }, h('label', { class: 'f' }, 'Translation', tsel), h('label', { class: 'f' }, 'Reference', ref), prev, found,
     h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Words per slide', size), h('label', { class: 'chk' }, nums, ' Show verse numbers')), h('hr'), q, results);
   setTimeout(() => ref.focus(), 30);
-  const r = await modal('Add scripture', body, [{ label: 'Cancel', value: null }, { label: 'Add to service', cls: 'primary', action: () => (data ? true : (toast('Enter a reference first'), false)) }]);
+  const r = await modal('Add scripture', body, [{ label: 'Cancel', value: null }, { label: 'Add slides', cls: 'primary', action: () => (data ? true : (toast('Enter a reference first'), false)) }]);
   if (!r) return;
   localStorage.setItem('wp_pref_vnums', nums.checked ? '1' : '0'); localStorage.setItem('wp_pref_vsize', size.value);
   g.slides.push(...build()); touch(); renderCenter(); renderSide();
@@ -1868,7 +1869,7 @@ async function musicDialog(g) {
   const fin = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: cur ? cur.fadeIn : 4, style: 'width:80px' }), fout = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: cur ? cur.fadeOut : 3, style: 'width:80px' });
   const choose = h('button', { class: 'btn', onclick: async () => { const [a] = await pickMedia({ types: ['audio'], multiple: false }); if (a) { cur = { ...(cur || {}), file: a.file, name: a.name }; nameEl.textContent = a.name; } } }, 'Choose track…');
   const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: 'Plays when you go live on this item and keeps playing under the slides. It fades out when you move to something without music.' }), h('div', { class: 'row' }, nameEl, choose), h('label', { class: 'f' }, 'Volume', vol), h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Fade in (seconds)', fin), h('label', { class: 'f' }, 'Fade out (seconds)', fout)));
-  const r = await modal('Background music — ' + g.name, body, [{ label: 'Cancel', value: null }, ...(g.music ? [{ label: 'Remove music', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => (cur && cur.file ? true : (toast('Choose a track first'), false)) }]);
+  const r = await modal('Background music — ' + (g.title || (GROUP_TYPES[g.type] || {}).label || 'this item'), body, [{ label: 'Cancel', value: null }, ...(g.music ? [{ label: 'Remove music', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => (cur && cur.file ? true : (toast('Choose a track first'), false)) }]);
   if (r === 'rm') { delete g.music; } else if (r) { g.music = { file: cur.file, name: cur.name || '', volume: Number(vol.value), fadeIn: Number(fin.value), fadeOut: Number(fout.value) }; } else return;
   touch(); renderCenter(); renderSide();
 }

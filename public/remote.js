@@ -64,7 +64,7 @@
         el('button', { class: 'b' + (L2 === 'blank' ? ' on' : ''), text: 'Black', onclick: () => send({ action: 'blank' }) }),
         el('button', { class: 'b' + (L2 === 'clear' ? ' on' : ''), text: 'Hide words', onclick: () => send({ action: 'clear' }) }),
         el('button', { class: 'b' + (L2 === 'logo' ? ' on' : ''), text: 'Logo', onclick: () => send({ action: 'logo' }) }),
-        el('button', { class: 'b' + (outline && outline.frozen ? ' on' : ''), text: 'Hold', onclick: () => send({ action: 'freeze' }) }),
+        el('button', { class: 'b' + (outline && outline.frozen ? ' on' : ''), text: outline && outline.frozen ? 'Release' : 'Hold', onclick: () => send({ action: 'freeze' }) }),
         el('button', { class: 'b', text: 'Back', onclick: () => send({ action: 'back' }) })),
       el('div', { class: 'row2' }, el('button', { class: 'b', text: 'Welcome screen', onclick: () => send({ action: 'welcome' }) }), el('button', { class: 'b', text: outline && outline.music && outline.music.on ? 'Stop music' : 'Start music', onclick: () => send({ action: 'music' }) })),
       msgRow);
