@@ -201,12 +201,14 @@ function renderAuth(mode) {
   f.email.focus();
 }
 
+// the Library panel is a drawer: give the screen back when the window gets small
+addEventListener('resize', () => { if (S.lib.open && innerWidth < 1000 && document.querySelector('.shell')) { S.lib.open = false; localStorage.setItem('wp_lib', '0'); renderLib(); } if (document.querySelector('.shell')) { clearTimeout(window.__rz); window.__rz = setTimeout(() => { try { renderCenter(); } catch { /* */ } }, 150); } });
 // ---------- main render ----------
 /** Small pop-up menu under a button; closes on any outside click. */
-function popMenu(anchor, entries) {
+function popMenu(anchor, entries, side) {
   document.querySelectorAll('.popmenu').forEach((m) => m.remove());
   const r = anchor.getBoundingClientRect();
-  const m = h('div', { class: 'popmenu', style: `top:${r.bottom + 6}px;right:${Math.max(8, innerWidth - r.right)}px` },
+  const m = h('div', { class: 'popmenu', style: `top:${r.bottom + 6}px;${side === 'left' ? 'left:' + Math.max(8, r.left) + 'px' : 'right:' + Math.max(8, innerWidth - r.right) + 'px'}` },
     ...entries.map(([label, sub, fn]) => h('button', { class: 'pm', onclick: () => { m.remove(); fn(); } }, h('b', { text: label }), h('span', { class: 'sub', text: sub }))));
   document.body.append(m);
   setTimeout(() => document.addEventListener('click', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
@@ -385,13 +387,13 @@ function renderHome() {
     banner,
     !S.services.length ? gettingStarted() : null,
     S.services.length && !S.svc ? nextServiceCard() : null,
-    h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
+    S.services.length ? null : h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
       tile('⇪', 'Import slides', () => importSlidesDialog(null)),
       tile('🖥', 'Displays', showDisplays),
       S.user.isAdmin && tile('👥', 'Team', showTeam))),
-    h('div', { class: 'row', style: 'align-items:center;gap:12px;justify-content:space-between' }, h('h3', { class: 'section', style: 'margin:0', text: 'Services' }), S.services.length > 4 && h('input', { type: 'search', class: 'svcfind', placeholder: 'Find a service…', oninput: (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('table.list tbody tr').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } })),
+    h('div', { class: 'row', style: 'align-items:center;gap:12px;justify-content:space-between' }, h('h3', { class: 'section', style: 'margin:0', text: 'Services' }), h('div', { class: 'row', style: 'gap:8px;align-items:center' }, S.services.length > 4 &&  h('input', { type: 'search', class: 'svcfind', placeholder: 'Find a service…', oninput: (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('table.list tbody tr').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } }), h('button', { class: 'btn small primary', text: 'New service', onclick: newServiceDialog }))),
     S.services.length ? h('table', { class: 'list' },
       h('thead', {}, h('tr', {}, ['Date', 'Time', 'Name', 'Last modified', '', '', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, S.services.map((s) => h('tr', { class: 'row', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } },
@@ -414,18 +416,21 @@ function lookLine(g) {
 }
 function renderItem() {
   const g = curGroup(); const t = GROUP_TYPES[g.type];
+  const emptyPrompt = !g.slides.length && g.type !== 'song' ? h('div', { class: 'emptyitem' }, h('b', { text: 'No slides yet' }), h('div', { class: 'sub', text: 'Add your first slide, look up a Bible verse, or paste your notes.' }),
+    h('div', { class: 'row', style: 'gap:8px;justify-content:center;flex-wrap:wrap' }, h('button', { class: 'btn primary', text: 'Add a slide', onclick: () => editSlide(g, null) }), h('button', { class: 'btn', text: 'Bible verse', onclick: () => scriptureDialog(g) }), h('button', { class: 'btn', text: 'Paste text', onclick: () => pasteSlides(g) }))) : null;
   const grid = h('div', { class: 'grid' + (S.editMode ? ' selecting' : '') });
   g.slides.forEach((s, i) => grid.append(slideCard(g, s, i)));
-  grid.append(h('div', { class: 'slide add', onclick: () => editSlide(g, null) }, h('div', { class: 'sh' }, h('span', { class: 'lab', text: '.' })), h('div', { class: 'thumb' }, icon('plus'), 'Add slide')));
+  if (g.slides.length || g.type === 'song') grid.append(h('div', { class: 'slide add', onclick: () => editSlide(g, null) }, h('div', { class: 'sh' }, h('span', { class: 'lab', text: '.' })), h('div', { class: 'thumb' }, icon('plus'), 'Add slide')));
   $main.replaceChildren(...[
     S.conflict ? conflictBanner() : null,
     h('div', { class: 'view-head' },
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
-      ...(g.slides.length ? [h('button', { class: 'btn small', title: 'Theme and background for every slide in this item', text: g.type === 'song' ? 'Song look' : 'Item look', onclick: () => slidesSettings(g, g.slides) }), h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
+      ...(g.slides.length ? [h('button', { class: 'btn small', title: 'Choose the theme and background for every slide in this item', text: 'Style all', onclick: () => slidesSettings(g, g.slides) }), h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
     pruneBar(h('div', { class: 'itembar' },
-    h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
+    h('div', { class: 'grp' }, g.type !== 'song' && h('button', { class: 'btn small primary', title: 'Add a slide, a Bible verse, pictures, or text', onclick: (e) => popMenu(e.currentTarget, [['Slide', 'Type a new slide', () => editSlide(g, null)], ['Bible verse', 'Look up a passage', () => scriptureDialog(g)], ['Photo / video', 'From your media files', () => addMediaSlides(g)], ['Paste text', 'Turn notes into slides', () => pasteSlides(g)], ['Import file', 'PowerPoint or text file', () => importSlidesDialog(g)]], 'left') }, icon('plus'), 'Add ▾')),
     h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
     selectionBar(g),
+    emptyPrompt,
     grid].filter(Boolean));
   fitAll();
 }
@@ -439,7 +444,7 @@ function selectionBar(g) {
   if (!picked.length) return h('div', { class: 'selbar' }, h('b', { text: 'Pick the slides to change' }), h('button', { class: 'btn small', onclick: () => { S.sel = new Set(g.slides.map((x) => x.id)); renderCenter(); } }, 'Select all'), h('button', { class: 'btn small', onclick: () => { S.editMode = false; renderCenter(); } }, 'Done'));
   const n = picked.length;
   return h('div', { class: 'selbar' }, h('b', { text: `${n} slide${n > 1 ? 's' : ''} selected` }),
-    h('button', { class: 'btn small primary', onclick: () => (n === 1 ? editSlide(g, picked[0]) : slidesSettings(g, picked)) }, icon('palette'), 'Slide settings'),
+    h('button', { class: 'btn small primary', onclick: () => (n === 1 ? editSlide(g, picked[0]) : slidesSettings(g, picked)) }, icon('palette'), n === 1 ? 'Edit / style' : 'Style'),
     h('button', { class: 'btn small', onclick: () => { for (const p of [...picked].reverse()) { const i = g.slides.indexOf(p); g.slides.splice(i + 1, 0, { ...p, id: uid() }); } S.sel.clear(); touch(); renderCenter(); renderSide(); } }, 'Duplicate'),
     h('button', { class: 'btn small', onclick: async () => { if (!(await confirmBox(`Delete ${n} slide${n > 1 ? 's' : ''}?`, 'Delete'))) return; g.slides = g.slides.filter((x) => !S.sel.has(x.id)); S.sel.clear(); touch(); renderCenter(); renderSide(); } }, 'Delete'),
     h('button', { class: 'btn small', onclick: () => { S.sel = new Set(g.slides.map((x) => x.id)); renderCenter(); } }, 'Select all'),
@@ -567,15 +572,14 @@ async function importSongsDialog() {
     }
     draw();
   };
-  const file = h('input', { type: 'file', multiple: true, accept: '.txt,.cho,.crd,.chordpro,.pro,.pro6,.xml,.onsong,text/plain,application/xml,text/xml', onchange: async () => {
-    err.textContent = '';
-    for (const f of file.files) { if (f.size > 500000) { err.textContent = `“${f.name}” is too large to be a song and was skipped.`; continue; } add(f.name, await f.text()); }
-    file.value = '';
-  } });
+  const readSongFiles = async (files) => { err.textContent = ''; for (const f of files) { if (f.size > 500000) { err.textContent = `“${f.name}” is too large to be a song and was skipped.`; continue; } add(f.name, await f.text()); } };
+  const file = h('input', { type: 'file', multiple: true, class: 'hidden', accept: '.txt,.cho,.crd,.chordpro,.pro,.pro6,.xml,.onsong,text/plain,application/xml,text/xml', onchange: async () => { await readSongFiles([...file.files]); file.value = ''; } });
+  const zone = h('div', { class: 'dropzone', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: async (e) => { e.preventDefault(); zone.classList.remove('over'); await readSongFiles([...e.dataTransfer.files]); } },
+    icon('upload'), h('span', { text: 'Drop song files here, or ' }), h('button', { class: 'btn small', type: 'button', onclick: () => file.click() }, 'Choose files'), file);
   const paste = h('textarea', { rows: 6, placeholder: 'Or paste several songs here. Put a line of --- between songs, and the song title on the first line of each.' });
   const body = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(620px,86vw)' },
-    h('div', { class: 'sub', text: 'Choose many files at once: plain text, ChordPro, OpenSong, OpenLyrics or ProPresenter 6 (.pro6). Chords are removed. Each song is split into sections the same way as pasted lyrics.' }),
-    file, paste, h('button', { class: 'btn small', type: 'button', text: 'Add pasted songs', onclick: () => { add('Pasted song', paste.value); paste.value = ''; } }), list, summary, err);
+    zone, h('div', { class: 'sub', text: 'Works with ProPresenter 6 (.pro6), OpenSong, ChordPro, OpenLyrics and plain text — many files at once. Chords are removed, and each song is split into Verse / Chorus sections.' }),
+    paste, h('button', { class: 'btn small', type: 'button', text: 'Add pasted songs', onclick: () => { add('Pasted song', paste.value); paste.value = ''; } }), list, summary, err);
   draw();
   const r = await modal('Import songs', body, [{ label: 'Cancel', value: null }, { label: 'Import', cls: 'primary', action: async () => {
     const pick = rows.filter((x) => x.on && x.title.trim()); if (!pick.length) { err.textContent = 'Nothing selected to import.'; return false; }
@@ -964,10 +968,10 @@ async function addItemDialog() {
   const choice = (type, intro) => h('button', { class: 'btn choice', onclick: (e) => {
     e.target.closest('dialog').close();
     const t = GROUP_TYPES[type];
-    const g = { id: uid(), type, title: t.label, notes: '', slides: type === 'sermon' ? [] : [{ id: uid(), kind: '', label: '', text: type === 'welcome' ? 'Welcome' : '' }] };
+    const g = { id: uid(), type, title: t.label, notes: '', slides: ['sermon', 'looping', 'announcements'].includes(type) ? [] : [{ id: uid(), kind: '', label: '', text: type === 'welcome' ? 'Welcome' : '' }] };
     if (type === 'looping') g.loop = { on: true, seconds: 8 };
     if (type === 'countdown') g.countdown = { mode: 'service', time: '10:00', weekly: true, days: [0], date: '', minutes: 5, seconds: 0, label: 'Service starts in', zero: 'welcome' };
-    S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain(); if (type === 'sermon') editSlide(g, null); else if (type !== 'welcome' && type !== 'countdown') editSlide(g, g.slides[0]);
+    S.svc.groups.push(g); touch(); S.itemId = g.id; S.view = 'item'; renderMain();
   } }, h('span', { class: 'gdot', style: `background:${GROUP_TYPES[type].color}` }), h('span', {}, h('b', { text: GROUP_TYPES[type].label }), h('div', { class: 'sub', text: intro })));
   modal('Add to the service', h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' },
     h('div', { class: 'sub', text: 'A song from your library' }), q, pick,
@@ -1067,7 +1071,7 @@ async function editSlide(g, s) {
   }
   if (['looping', 'announcements'].includes(g.type)) {
     const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
-    body.append(h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Show from (optional)', from), h('label', { class: 'f' }, 'Show until (optional)', to)), h('div', { class: 'sub', text: 'Outside these dates the slide is skipped automatically.' }));
+    body.insertBefore(h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Show from (optional)', from), h('label', { class: 'f' }, 'Show until (optional)', to)), body.children[2] || null); body.append(h('div', { class: 'sub', text: 'Outside these dates the slide is skipped automatically.' }));
     const inner = apply; apply = () => { inner(); slide.from = from.value; slide.to = to.value; };
   }
   const r = await modal(isNew ? 'Add slide' : 'Edit slide', body, [{ label: 'Cancel', value: null }, { label: 'Save', cls: 'primary', value: true }]);
@@ -1235,8 +1239,10 @@ async function themeEditor(base) {
   const align = bind('align', h('select', {}, ['left', 'center', 'right'].map((v) => h('option', { value: v, text: v[0].toUpperCase() + v.slice(1), selected: t.align === v }))));
   const valign = bind('valign', h('select', {}, [['top', 'Top'], ['middle', 'Middle'], ['bottom', 'Bottom']].map(([v, l]) => h('option', { value: v, text: l, selected: t.valign === v }))));
   const sizeLbl = h('span', { class: 'sub' });
-  const size = bind('size', h('input', { type: 'range', min: 0, max: 30, value: t.size || 0 }), Number);
-  const showSize = () => { sizeLbl.textContent = t.size ? t.size + '% of screen height' : 'Auto (as large as fits)'; };
+  const size = bind('size', h('input', { type: 'range', min: 3, max: 30, value: t.size || 8 }), Number);
+  const autoSize = h('input', { type: 'checkbox', checked: !t.size });
+  const showSize = () => { size.disabled = autoSize.checked; sizeLbl.textContent = autoSize.checked ? 'Automatic — as large as fits' : 'Never larger than ' + t.size + '% of the screen height'; };
+  autoSize.addEventListener('change', () => { t.size = autoSize.checked ? 0 : (Number(size.value) || 8); showSize(); redraw(); sync(); });
   size.addEventListener('input', showSize); showSize();
   const margin = bind('margin', h('input', { type: 'range', min: 10, max: 30, value: Math.max(10, t.margin) }), Number);
   const marginLbl = h('span', { class: 'sub' }); const showMargin = () => { marginLbl.textContent = t.margin + '% on each side'; };
@@ -1257,7 +1263,7 @@ async function themeEditor(base) {
       h('label', { class: 'f' }, 'Name', name),
       h('div', { class: 'sub', text: 'A theme is how the words look. Backgrounds are added to slides separately.' }),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text color', color), h('label', { class: 'f' }, 'Font', font)),
-      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text size (largest)', size, sizeLbl), h('label', { class: 'f' }, 'Weight', weight)),
+      h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Text size', h('span', { class: 'chk' }, autoSize, ' Automatic (as large as fits)'), size, sizeLbl), h('label', { class: 'f' }, 'Weight', weight)),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Margin', margin, marginLbl), h('div')),
       h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Align', align), h('label', { class: 'f' }, 'Position', valign)),
       h('div', { class: 'row2' }, h('label', { class: 'chk' }, upper, ' ALL CAPS'), h('label', { class: 'chk' }, shadow, ' Text shadow')), err));
