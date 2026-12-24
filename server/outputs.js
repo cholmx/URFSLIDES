@@ -22,7 +22,7 @@ function cleanConfig(c, prev = {}) {
     bg: typeof c.bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.bg) ? c.bg.toLowerCase() : '#000000', // colour of the bar behind the words (stream output)
     bgOpacity: kind === 'stream' ? num(c.bgOpacity, 0, 100, 0) : 0, // 0 = no bar
     bgPad: num(c.bgPad, 0, 8, 2), // space between the words and the edge of the bar, % of the screen height
-    fade: [0, 250, 500, 800].includes(Number(c.fade)) ? Number(c.fade) : 250, // slide-change cross-fade in ms
+    fade: 250, // one quick cross-fade between slides, everywhere (not a setting)
     mirrorOf: Number.isInteger(Number(c.mirrorOf)) && Number(c.mirrorOf) > 0 ? Number(c.mirrorOf) : 0, // follows another output's layout (a backup screen)
     audio: c.audio === undefined ? kind === 'main' : !!c.audio, // stream/stage stay silent unless asked
   };

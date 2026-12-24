@@ -1642,7 +1642,6 @@ async function showOutputs(startId) {
     const name = h('input', { type: 'text', value: o.name, onchange: (e) => e.target.value.trim() && save({}, e.target.value.trim()) });
     const kind = h('select', { onchange: (e) => save({ kind: e.target.value, ...(e.target.value === 'stream' ? { transparent: true } : {}) }) }, Object.entries(KIND_LABEL).map(([k, l]) => h('option', { value: k, text: l, selected: c.kind === k })));
     const ratio = h('select', { onchange: (e) => save({ ratio: e.target.value }) }, ['16:9', '16:10', '4:3'].map((r) => h('option', { value: r, text: r, selected: c.ratio === r })));
-    const fade = h('select', { onchange: (e) => save({ fade: Number(e.target.value) }) }, [[0, 'Instant (no fade)'], [250, 'Quick fade'], [500, 'Smooth fade'], [800, 'Slow fade']].map(([v, l]) => h('option', { value: v, text: l, selected: c.fade === v })));
     const clear = h('input', { type: 'checkbox', checked: c.transparent, onchange: (e) => save({ transparent: e.target.checked }) });
     const audio = h('input', { type: 'checkbox', checked: c.audio, onchange: (e) => save({ audio: e.target.checked }) });
     // live preview of where the text will sit
@@ -1654,7 +1653,6 @@ async function showOutputs(startId) {
     wrap.replaceChildren(list, h('div', { class: 'oedit' },
       h('label', { class: 'f' }, 'Name', name), h('label', { class: 'f' }, 'Backup screen?', mirror), c.mirrorOf ? h('div', { class: 'sub', text: 'Shows exactly what the main screen shows, with the same layout. Keep its link open on a second computer in case the first one fails.' }) : null, !c.mirrorOf && h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Type', kind), h('label', { class: 'f' }, 'Aspect ratio', ratio)),
       stream && h('label', { class: 'chk' }, clear, ' Transparent background (text only — pictures and video stay solid)'),
-      c.kind !== 'stage' && !c.mirrorOf && h('label', { class: 'f' }, 'When the slide changes', fade),
       c.kind !== 'stage' && h('label', { class: 'chk' }, audio, ' Plays sound (music and video) from this output'),
       c.kind === 'stage' && h('div', { class: 'sub', text: 'Shows the current slide text, the next slide and a clock. Pictures and video appear as a label.' }),
       stream && h('div', { class: 'bgbar' }, h('b', { text: 'Bar behind the words' }),

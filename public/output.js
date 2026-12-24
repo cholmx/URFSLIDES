@@ -34,6 +34,7 @@ async function ensureFont(font) {
 syncFonts();
 
 // ---------- this output's settings (kind, ratio, transparency, text position) ----------
+const FADE = 250; // one quick fade between slides, on every screen
 const DEF = { fade: 250, kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, audio: true, bg: '#000000', bgOpacity: 0, bgPad: 2 };
 let cfg = { ...DEF };
 try { cfg = { ...DEF, ...JSON.parse(localStorage.getItem('wp_out_cfg_' + token) || '{}') }; } catch { /* ignore */ }
@@ -46,7 +47,7 @@ function sizeFrame() {
 }
 function applyCfg() {
   document.body.classList.toggle('clear', !!cfg.transparent);
-  document.documentElement.style.setProperty('--fade', (cfg.fade ?? 250) + 'ms');
+  document.documentElement.style.setProperty('--fade', FADE + 'ms');
   document.title = 'Output';
   sizeFrame();
   frame.style.display = cfg.kind === 'stage' ? 'none' : ''; mon.style.display = cfg.kind === 'stage' ? 'flex' : 'none';
@@ -208,7 +209,7 @@ async function render(p) {
   }
   next.classList.add('on'); cur.classList.remove('on'); front = 1 - front;
   duckTarget = video && !video.muted && !slide.media.mute ? 0.2 : 1; // music dips while a video with sound plays
-  setTimeout(() => { if (layers[1 - front] === cur) { clearMedia(cur); backdrop(cur, null); } }, (cfg.fade ?? 250) + 150);
+  setTimeout(() => { if (layers[1 - front] === cur) { clearMedia(cur); backdrop(cur, null); } }, FADE + 150);
   try { localStorage.setItem('wp_out_last', JSON.stringify(p)); } catch { /* ignore */ }
 }
 
