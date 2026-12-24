@@ -56,7 +56,18 @@ function h(tag, props, ...kids) {
   for (const kid of kids.flat()) if (kid != null && kid !== false) el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
   return el;
 }
-const toast = (msg) => { const t = h('div', { class: 'toast', text: msg }); document.body.append(t); setTimeout(() => t.remove(), 2400); };
+const toast = (msg, act) => {
+  const t = h('div', { class: 'toast' }, h('span', { text: msg }));
+  if (act) t.append(h('button', { class: 'toastbtn', text: act.label, onclick: () => { t.remove(); act.run(); } }));
+  document.body.append(t); setTimeout(() => t.remove(), act ? 8000 : 2400);
+};
+/** Delete with a way back: the item disappears at once, and is only really deleted after 8 seconds unless the operator taps Undo. */
+function deferDelete(label, remove, restore, commit) {
+  remove();
+  let undone = false;
+  const timer = setTimeout(async () => { if (!undone) { try { await commit(); } catch (e) { restore(); toast(e.message || 'Could not delete'); } } }, 8000);
+  toast(label, { label: 'Undo', run: () => { undone = true; clearTimeout(timer); restore(); } });
+}
 
 // ---------- API + offline cache ----------
 const cache = {
@@ -101,6 +112,7 @@ function modal(title, body, buttons) {
       } }));
     }
     dlg.addEventListener('cancel', () => close(null));
+    dlg.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !e.defaultPrevented) { e.preventDefault(); close(null); } });
     document.body.append(dlg); dlg.showModal();
     const first = dlg.querySelector('input,textarea,select'); if (first) first.focus();
   });
@@ -143,6 +155,14 @@ async function boot() {
   connectWs();
   renderMain();
   setInterval(pollRemote, 10000);
+  const checkScreens = async () => {
+    const w = document.getElementById('outwarn'); if (!w) return;
+    const onAir = S.svc && S.live && (S.live.slideId || S.live.mode === 'logo' || S.live.mode === 'blank' || S.live.mode === 'clear');
+    if (!onAir || !S.online) { w.style.display = 'none'; return; }
+    try { const st = await api('/outputs/status'); const outs = S.outputs || []; const main = st.outputs.filter((o) => (outs.find((x) => x.id === o.id) || { config: { kind: 'main' } }).config.kind === 'main');
+      w.style.display = main.length && !main.some((o) => Number(o.connected) > 0) ? '' : 'none'; } catch { w.style.display = 'none'; }
+  };
+  setInterval(checkScreens, 6000);
   setInterval(retrySave, 8000);
   window.addEventListener('online', retrySave);
   window.addEventListener('beforeunload', (e) => { if (S.saveState !== 'saved') { e.preventDefault(); e.returnValue = ''; } });
@@ -256,6 +276,7 @@ function renderSide() {
   $liveWrap = h('div', { class: 'liveboxwrap' },
     h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
     h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix a typo in the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
+    h('div', { class: 'outwarn', id: 'outwarn', style: 'display:none' }, h('span', { text: 'No projector screen is open.' }), h('button', { class: 'btn small', text: 'Show it', onclick: () => showDisplays() })),
     h('div', { class: 'livebtns' },
       h('button', { class: 'btn pn', text: '◀  Previous', title: 'Previous slide (←)', onclick: () => step(-1) }),
       h('button', { class: 'btn', id: 'bBlank', text: 'Black', title: 'B — turn the whole screen black', onclick: () => toggleMode('blank') }),
@@ -462,7 +483,7 @@ function renderSongs() {
         h('td', {}, h('span', { class: 'sections' }, s.sections.map((x) => h('span', { class: 'chip', style: `color:${kindColor(x.kind)}`, text: x.label })))),
         h('td', { class: 'sub', text: s.ccli }),
         h('td', {}, S.svc && h('button', { class: 'btn small', text: 'Add to service', onclick: (e) => { e.stopPropagation(); addSongToService(s); } })),
-        h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Delete “${s.title}” from the library? Services that already use it keep their copy.`)) { await api('/songs/' + s.id, { method: 'DELETE' }); S.songs = S.songs.filter((x) => x.id !== s.id); cache.set('songs', S.songs); renderSongs(); } } })))))
+        h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: (e) => { e.stopPropagation(); deleteSong(s); } })))))
     ) : h('div', { class: 'empty', text: S.songs.length ? 'No matches.' : 'No songs yet. Add your first song — just paste the lyrics.' }));
 }
 
@@ -599,6 +620,12 @@ function songFooter(song) {
 /** A short fingerprint of a song's slides, remembered on each copy in a service so we can tell later whether the copy is still untouched. */
 const slidesSig = (slides) => { let x = 5381; for (const ch of slides.map((s) => s.text).join('\u0001')) x = ((x * 33) ^ ch.charCodeAt(0)) >>> 0; return x.toString(36); };
 const songSlides = (song) => sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song));
+function deleteSong(s) {
+  const was = S.songs;
+  deferDelete(`Deleted “${s.title}”`, () => { S.songs = S.songs.filter((x) => x.id !== s.id); cache.set('songs', S.songs); renderSongs(); },
+    () => { S.songs = was; cache.set('songs', S.songs); if (S.view === 'songs') renderSongs(); },
+    () => api('/songs/' + s.id, { method: 'DELETE' }));
+}
 function addSongToService(song, index) {
   if (!S.svc) return toast('Open a service first');
   { const slides = songSlides(song); insertGroup({ id: uid(), type: 'song', title: song.title, songId: song.id, built: slidesSig(slides), notes: '', slides }, index); }
@@ -741,13 +768,14 @@ async function openService(id, { quiet } = {}) {
 function refreshSongsOnOpen() {
   let n = 0;
   for (const g of S.svc.groups) {
-    if (g.type !== 'song' || !g.songId || !g.built) continue;
+    if (g.type !== 'song' || !g.songId) continue;
     const song = S.songs.find((x) => x.id === g.songId); if (!song) continue;
     const fresh = songSlides(song), sig = slidesSig(fresh);
+    if (!g.built) { if (slidesSig(g.slides) === sig) { g.built = sig; n += 0.001; } continue; } // older copy: remember it matches the library
     if (sig === g.built || slidesSig(g.slides) !== g.built) continue; // library unchanged, or this copy was edited here
     g.slides = fresh; g.title = song.title; g.built = sig; n++;
   }
-  if (n) { touch(); toast(n === 1 ? 'Updated a song from the library' : `Updated ${n} songs from the library`); }
+  if (n) { touch(); const k = Math.floor(n); if (k) toast(k === 1 ? 'Updated a song from the library' : `Updated ${k} songs from the library`); }
 }
 
 function touch() { // mark edited -> autosave
@@ -821,9 +849,17 @@ async function newServiceDialog() {
 async function duplicateService(s) {
   try { const r = await api('/services', { method: 'POST', body: { title: s.title + ' (copy)', date: '', copyFrom: s.id } }); S.services.unshift({ id: r.id, title: r.title, date: r.date, version: r.version, updatedAt: r.updatedAt }); renderCenter(); toast('Duplicated'); } catch (e) { toast(e.message); }
 }
-async function deleteService(s) {
-  if (!(await confirmBox(`Delete the service “${s.title}”? This cannot be undone.`))) return;
-  try { await api('/services/' + s.id, { method: 'DELETE' }); S.services = S.services.filter((x) => x.id !== s.id); cache.set('services', S.services); if (S.svc && S.svc.id === s.id) { S.svc = null; S.itemId = null; cache.del('open_service'); } renderMain(); } catch (e) { toast(e.message); }
+function deleteService(s) {
+  const was = S.services, wasOpen = S.svc && S.svc.id === s.id ? { svc: S.svc, itemId: S.itemId } : null;
+  deferDelete(`Deleted “${s.title}”`, () => {
+    S.services = S.services.filter((x) => x.id !== s.id); cache.set('services', S.services);
+    if (wasOpen) { S.svc = null; S.itemId = null; cache.del('open_service'); }
+    renderMain(); renderSide();
+  }, () => {
+    S.services = was; cache.set('services', S.services);
+    if (wasOpen) { S.svc = wasOpen.svc; S.itemId = wasOpen.itemId; cache.set('open_service', s.id); }
+    renderMain(); renderSide();
+  }, () => api('/services/' + s.id, { method: 'DELETE' }));
 }
 const fmtClock = (t) => { if (!/^\d\d:\d\d$/.test(t || '')) return '—'; const [h24, m] = t.split(':').map(Number); return `${h24 % 12 || 12}:${String(m).padStart(2, '0')} ${h24 < 12 ? 'AM' : 'PM'}`; };
 /** Name, date and start time of a service. The start time is what a "service starts in…" countdown counts down to. */
@@ -2004,6 +2040,12 @@ async function runChecks() {
   const out = []; const add = (status, title, detail, fix) => out.push({ status, title, detail, fix });
   const svc = S.svc;
   if (!svc) return [{ status: 'warn', title: 'No service open', detail: 'Open a service from the Services tab first.' }];
+  // songs that no longer match the library
+  const stale = svc.groups.filter((g) => g.type === 'song' && g.songId && S.songs.some((x) => x.id === g.songId && slidesSig(songSlides(x)) !== slidesSig(g.slides)));
+  if (stale.length) add('warn', `${stale.length} song${stale.length > 1 ? 's differ' : ' differs'} from the library`, stale.map(itemName).join(', ') + ' — edited here, or the library changed since it was added.', { label: 'Use library', run: async () => {
+    if (!(await confirmBox('Replace these songs’ slides with the library versions? Edits made here to their slides will be lost.', 'Replace'))) return;
+    for (const g of stale) { const song = S.songs.find((x) => x.id === g.songId); g.slides = songSlides(song); g.title = song.title; g.built = slidesSig(g.slides); }
+    touch(); renderSide(); renderCenter(); refreshLive(); toast('Songs updated from the library'); } });
   // saving & connection
   if (S.conflict) add('fail', 'Unresolved conflict', 'Your changes clash with a teammate’s. Review them before the service.', { label: 'Review', run: () => { S.view = 'home'; renderMain(); reviewConflict(); } });
   else if (S.saveState === 'saved') add('ok', 'All changes saved', 'This service is saved on the server and on this device.');
