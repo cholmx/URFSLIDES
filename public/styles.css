@@ -464,4 +464,5 @@ table.list td:nth-child(1),table.list td:nth-child(2){white-space:nowrap}
 .liveboxwrap.idle{display:none}
 
 @keyframes wpfade{from{opacity:0}to{opacity:1}}
-.screen.fadein .box,.screen.fadein .pmedia{animation:wpfade .35s ease}
+@keyframes wpout{from{opacity:1}to{opacity:0}}
+.screen>.screen.ghost{position:absolute;inset:0;width:auto;height:auto;margin:0;border:0;box-shadow:none;pointer-events:none;animation:wpout .35s ease forwards;z-index:3}

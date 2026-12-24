@@ -1457,6 +1457,7 @@ function liveEdit() {
 function refreshLive() {
   const scr = document.getElementById('livescreen'); if (!scr) return;
   const cur = currentRef(); const txt = document.getElementById('livetxt');
+  const fkey = S.live.mode + '|' + S.live.slideId; const ghost = scr.dataset.fk !== undefined && scr.dataset.fk !== fkey ? scr.cloneNode(true) : null; // picture of what was showing, faded out over the new one
   const badge = document.getElementById('livebadge');
   const lt = resolveTheme(cur && cur.group, cur && cur.slide);
   applyTheme(scr, scr.querySelector('.box'), txt, lt, { background: false });
@@ -1471,7 +1472,8 @@ function refreshLive() {
   badge.textContent = S.frozen ? '❄ FROZEN' : S.live.mode === 'blank' ? 'BLANK' : S.live.mode === 'clear' ? 'CLEAR' : S.live.mode === 'logo' ? 'LOGO' : cur ? 'LIVE' : '';
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
   if (!m) fitSlide(box, txt, shown, { min: 6, max: 60 });
-  const fkey = S.live.mode + '|' + S.live.slideId; if (scr.dataset.fk !== undefined && scr.dataset.fk !== fkey) { scr.classList.remove('fadein'); void scr.offsetWidth; scr.classList.add('fadein'); } scr.dataset.fk = fkey; // same quick fade as the projector
+  scr.dataset.fk = fkey;
+  if (ghost) { ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); ghost.classList.add('ghost'); ghost.querySelectorAll('.badge').forEach((e) => e.remove()); scr.append(ghost); setTimeout(() => ghost.remove(), 380); }
   document.getElementById('bBlank').classList.toggle('active', S.live.mode === 'blank');
   document.getElementById('bClear').classList.toggle('active', S.live.mode === 'clear');
   document.getElementById('bLogo').classList.toggle('active', S.live.mode === 'logo');
