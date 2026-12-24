@@ -202,7 +202,7 @@ function renderAuth(mode) {
 }
 
 // the Library panel is a drawer: give the screen back when the window gets small
-addEventListener('resize', () => { if (S.lib.open && innerWidth < 1000 && document.querySelector('.shell')) { S.lib.open = false; localStorage.setItem('wp_lib', '0'); renderLib(); } if (document.querySelector('.shell')) { clearTimeout(window.__rz); window.__rz = setTimeout(() => { try { renderCenter(); } catch { /* */ } }, 150); } });
+addEventListener('resize', () => { if (S.lib.open && innerWidth < 1000 && document.querySelector('.shell')) { S.lib.open = false; localStorage.setItem('wp_lib', '0'); renderLib(); } if (document.querySelector('.shell')) { clearTimeout(window.__rz); window.__rz = setTimeout(() => { try { renderCenter(); refreshLive(); } catch { /* */ } }, 150); } });
 // ---------- main render ----------
 /** Small pop-up menu under a button; closes on any outside click. */
 function popMenu(anchor, entries, side) {
@@ -232,7 +232,7 @@ function renderMain() {
       h('button', { class: 'btn small', title: 'Phone remote, pre-service checklist, song usage report', onclick: (e) => toolsMenu(e.currentTarget), text: 'Tools ▾' }),
       h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find…' }), h('kbd', { text: '/' })),
       h('button', { class: 'btn small', title: 'Displays — projector, stage screen, stream overlay', onclick: showDisplays }, icon('display'), h('span', { class: 'lb', text: 'Displays' })),
-      h('button', { class: 'btn small', title: 'Account and settings (appearance, team, shortcuts)', text: S.user.name + ' ▾', onclick: showAccount })),
+      h('button', { class: 'btn small', title: 'Account and settings (appearance, team, shortcuts)', onclick: showAccount }, h('span', { class: 'acctname', text: S.user.name }), ' ▾')),
     (() => { $main = h('div', { class: 'main' }); wireMainDrop($main); return $main; })(),
     (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
   root.replaceChildren(shell);
@@ -1775,9 +1775,9 @@ function renderMedia() {
   const tiles = S.media.filter((m) => (!ty || m.type === ty) && (!q || (m.name || '').toLowerCase().includes(q))).map((m) => mediaTile(m, { onclick: () => mediaActions(m) }));
   const zone = h('div', { class: 'dropzone', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: async (e) => { e.preventDefault(); zone.classList.remove('over'); await uploadFiles([...e.dataTransfer.files], ups); renderMedia(); } },
     icon('upload'), h('span', { text: 'Drop images, videos and music here, or ' }), h('button', { class: 'btn small', onclick: () => inp.click() }, 'Choose files'), inp);
-  $main.replaceChildren(h('div', { class: 'view-head' }, h('h2', { text: 'Media' }), h('span', { class: 'sub', text: S.media.length + ' files' })), zone, ups,
+  $main.replaceChildren(...[h('div', { class: 'view-head' }, h('h2', { text: 'Media' }), h('span', { class: 'sub', text: S.media.length + ' files' })), zone, ups,
     S.media.length > 6 && h('div', { class: 'row', style: 'gap:8px;margin:10px 0' }, h('input', { type: 'search', placeholder: 'Search media…', value: S.mediaQ || '', oninput: (e) => { S.mediaQ = e.target.value; const pos = e.target.selectionStart; renderMedia(); const n = document.querySelector('input[placeholder="Search media…"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } }), h('select', { onchange: (e) => { S.mediaType = e.target.value; renderMedia(); } }, [['', 'Everything'], ['image', 'Pictures'], ['video', 'Videos'], ['audio', 'Music']].map(([v, l]) => h('option', { value: v, text: l, selected: (S.mediaType || '') === v })))),
-    tiles.length ? h('div', { class: 'mgrid' }, tiles) : h('div', { class: 'empty', text: S.media.length ? 'Nothing matches.' : 'No media yet — drop pictures, videos or music above.' }));
+    tiles.length ? h('div', { class: 'mgrid' }, tiles) : h('div', { class: 'empty', text: S.media.length ? 'Nothing matches.' : 'No media yet — drop pictures, videos or music above.' })].filter(Boolean));
 }
 async function mediaActions(m) {
   const r = await modal(m.name, h('div', { class: 'mpreview' }, m.type === 'audio' ? h('audio', { src: mediaUrl(m.file), controls: true }) : m.type === 'video' ? h('video', { src: mediaUrl(m.file), controls: true }) : h('img', { src: mediaUrl(m.file) }), h('div', { class: 'sub', text: m.type + ' · ' + fmtSize(m.size) })),

@@ -265,7 +265,9 @@ export function fitSlide(box, txt, slide, opts = {}) {
     if (ref.textContent) ref.style.fontSize = Math.max(4, box.clientHeight * 0.075) + 'px';
   }
   const reserve = ref && ref.textContent ? Math.ceil(ref.offsetHeight + parseFloat(getComputedStyle(ref).marginTop || 0)) : 0;
-  return fitText(box, txt, { ...opts, reserve });
+  const real = fitText(box, txt, { ...opts, reserve });
+  if (ref && ref.textContent && real) ref.style.fontSize = Math.max(4, Math.min(parseFloat(ref.style.fontSize) || real, real * 0.6)) + 'px'; // credits and references never out-size the words
+  return real;
 }
 
 // ---------- scripture ----------

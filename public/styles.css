@@ -458,3 +458,5 @@ table.list td:nth-child(1),table.list td:nth-child(2){white-space:nowrap}
 @media (max-width:1000px){.searchpill span,.searchpill kbd{display:none}.topbar .seg .tab{padding:6px 9px}}
 
 .emptyitem{display:flex;flex-direction:column;align-items:center;gap:10px;padding:34px 20px;margin:14px 0;border:1px dashed var(--line);border-radius:16px;text-align:center}
+
+@media (max-width:900px){.acctname{width:1.15ch;overflow:hidden;display:inline-block;vertical-align:bottom;white-space:nowrap}.topbar .seg .tab{padding:6px 4px;font-size:12px}.topbar{gap:3px;padding:0 6px}.topbar .btn.small{padding-left:9px;padding-right:9px}}
