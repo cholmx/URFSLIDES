@@ -14,7 +14,7 @@ function cleanTheme(t) {
     type: ['solid', 'image', 'video'].includes(t.type) ? t.type : 'gradient',
     video: typeof t.video === 'string' && /^[a-f0-9]{64}\.(mp4|webm)$/.test(t.video) ? t.video : '',
     image: typeof t.image === 'string' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image) ? t.image : '',
-    dim: Math.round(num(t.dim, 0, 85, 35)),
+    dim: Math.round(num(t.dim, 0, 85, 0)),
     c1: color(t.c1, '#0a1e3d'), c2: color(t.c2, '#0e4a63'),
     angle: Math.round(num(t.angle, 0, 360, 135)),
     color: color(t.color, '#ffffff'),

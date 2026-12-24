@@ -185,7 +185,9 @@ export function fontCss(key) {
 }
 /** Side margin in percent. Anything under 10 is an old narrow default (6%), which let words run to the edges, so it counts as the 20% standard. */
 export const themeMargin = (m) => { m = Number(m); return Number.isFinite(m) && m >= 10 ? Math.min(30, m) : 20; };
-export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, size: 0, margin: 20 };
+/** How much a picture/video is darkened. Nothing is dimmed unless asked; the old automatic 35 counts as 'off'. */
+export const dimOf = (t) => { const d = Number(t && t.dim); return !d || d === 35 ? 0 : d; };
+export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 0, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, size: 0, margin: 20 };
 const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
 export const PRESET_THEMES = [
   mk('midnight', 'Standard', {}),
@@ -215,7 +217,7 @@ export function themeCss(t) {
   const font = fontCss(t.font);
   return {
     background: t.type === 'solid' || t.type === 'video' ? t.c1
-      : t.type === 'image' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image || '') ? `linear-gradient(rgba(0,0,0,${(t.dim ?? 35) / 100}),rgba(0,0,0,${(t.dim ?? 35) / 100})),url(${mediaUrl(t.image)}) center/cover no-repeat ${t.c1}`
+      : t.type === 'image' && /^[a-f0-9]{64}\.(jpg|png|gif|webp)$/.test(t.image || '') ? `linear-gradient(rgba(0,0,0,${dimOf(t) / 100}),rgba(0,0,0,${dimOf(t) / 100})),url(${mediaUrl(t.image)}) center/cover no-repeat ${t.c1}`
       : `linear-gradient(${t.angle}deg,${t.c1} 0%,${t.c2} 100%)`,
     color: t.color, fontFamily: font, fontWeight: String(t.weight), fontStyle: t.italic ? 'italic' : 'normal',
     textTransform: t.uppercase ? 'uppercase' : 'none', textAlign: t.align,
@@ -230,7 +232,7 @@ export function themeCss(t) {
 export function backdrop(layer, t) {
   const old = layer.querySelector(':scope > .bgwrap');
   const file = t && t.type === 'video' && /^[a-f0-9]{64}\.(mp4|webm)$/.test(t.video || '') ? t.video : '';
-  const dim = file ? (t.dim ?? 35) : 0;
+  const dim = file ? dimOf(t) : 0;
   if (!file) { if (old) { old.querySelectorAll('video').forEach((v) => { v.pause(); v.removeAttribute('src'); v.load(); }); old.remove(); } return; }
   if (old && old.dataset.file === file) { old.lastChild.style.background = `rgba(0,0,0,${dim / 100})`; return; }
   if (old) old.remove();

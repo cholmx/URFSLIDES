@@ -1,7 +1,7 @@
 import { qrSvg } from '/qr.mjs';
 import { parsePptx } from '/pptx.mjs';
 import { parseSongText } from '/songimport.mjs';
-import { textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { dimOf, textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? await (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -460,7 +460,7 @@ async function slidesSettings(g, slides) {
   const col = h('input', { type: 'color', value: '#1d1146' });
   const picBtn = h('button', { type: 'button', class: 'btn small', text: 'Choose picture…', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { pic = m; picBtn.textContent = m.name; } } });
   const vidBtn = h('button', { type: 'button', class: 'btn small', text: 'Choose video…', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); vid = m; vidBtn.textContent = m.name; } } });
-  const dim = h('input', { type: 'range', min: 0, max: 85, value: 35 }), dimRow = h('label', { class: 'f' }, 'Darken (keeps the words readable)', dim);
+  const dim = h('input', { type: 'range', min: 0, max: 85, value: 0 }), dimRow = h('label', { class: 'f' }, 'Darken the picture (optional)', dim);
   const sync = () => { col.style.display = bgSel.value === 'solid' ? '' : 'none'; picBtn.style.display = bgSel.value === 'image' ? '' : 'none'; vidBtn.style.display = bgSel.value === 'video' ? '' : 'none'; dimRow.style.display = bgSel.value === 'image' || bgSel.value === 'video' ? '' : 'none'; };
   bgSel.onchange = sync; sync();
   const r = await modal(`Settings for ${slides.length} slides`, h('div', { class: 'scrip', style: 'min-width:min(460px,86vw)' },
@@ -725,7 +725,7 @@ function setItemBackground(g, m) {
   if (!isVid && !isImg) return toast(m.type === 'audio' ? 'That is music, not a picture or video.' : 'Use a picture, or an MP4 or WebM video.');
   const BG = ['type', 'c1', 'c2', 'image', 'video', 'dim', 'angle'];
   const look = { ...(g.look || {}) }; for (const k of BG) delete look[k];
-  Object.assign(look, isVid ? { type: 'video', video: m.file, dim: 35 } : { type: 'image', image: m.file, dim: 35 });
+  Object.assign(look, isVid ? { type: 'video', video: m.file, dim: 0 } : { type: 'image', image: m.file, dim: 0 });
   g.look = look;
   for (const x of g.slides) if (x.look) { const l = { ...x.look }; for (const k of BG) delete l[k]; if (Object.keys(l).length) x.look = l; else delete x.look; }
   touch(); renderCenter(); renderSide(); refreshLive(); if (S.live.groupId === g.id) publish();
@@ -1050,14 +1050,14 @@ async function editSlide(g, s) {
     const refreshTb = () => { for (const b of [bold, ital, caps, ...aligns, ...valigns]) b.classList.toggle('on', !!b._on()); };
     const bgSel = h('select', { title: 'Background' }, [['', 'Background: plain'], ['solid', 'A colour'], ['image', 'A picture'], ['video', 'A video']].map(([v, l]) => h('option', { value: v, text: l, selected: (look.type || '') === v })));
     const bgColor = h('input', { type: 'color', title: 'Background colour', value: look.c1 || eff().c1, oninput: (e) => { look.c1 = look.c2 = e.target.value; redraw(); } });
-    const bgPic = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { look.type = 'image'; look.image = m.file; if (look.dim == null) { look.dim = 35; dim.value = 35; } bgPic.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.image) || {}).name || 'Choose picture…');
-    const bgVid = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); look.type = 'video'; look.video = m.file; if (look.dim == null) { look.dim = 35; dim.value = 35; } bgVid.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.video) || {}).name || 'Choose video…');
-    const dim = h('input', { type: 'range', min: 0, max: 85, value: eff().dim, title: 'Darken the background so the text stays readable', oninput: (e) => { look.dim = Number(e.target.value); redraw(); } });
+    const bgPic = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { look.type = 'image'; look.image = m.file; if (look.dim == null) { look.dim = 0; dim.value = 0; } bgPic.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.image) || {}).name || 'Choose picture…');
+    const bgVid = h('button', { type: 'button', class: 'btn small', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); look.type = 'video'; look.video = m.file; if (look.dim == null) { look.dim = 0; dim.value = 0; } bgVid.textContent = m.name; redraw(); } } }, (S.media.find((m) => m.file === look.video) || {}).name || 'Choose video…');
+    const dim = h('input', { type: 'range', min: 0, max: 85, value: dimOf(eff()), title: 'Optional — darken the picture behind the words. Off by default.', oninput: (e) => { look.dim = Number(e.target.value); redraw(); } });
     const bgRow = h('div', { class: 'sled-bg' }, bgSel, bgColor, bgPic, bgVid, h('label', { class: 'sub' }, 'Darken ', dim));
     function sync() { const v = bgSel.value; bgColor.style.display = v === 'solid' ? '' : 'none'; bgPic.style.display = v === 'image' ? '' : 'none'; bgVid.style.display = v === 'video' ? '' : 'none'; dim.parentElement.style.display = v === 'image' || v === 'video' ? '' : 'none'; refreshTb(); }
     bgSel.addEventListener('change', () => { const v = bgSel.value; for (const k of ['type', 'c1', 'c2', 'image', 'video']) delete look[k]; if (v === 'solid') { look.type = 'solid'; look.c1 = look.c2 = bgColor.value; } else if (v === 'image' || v === 'video') { look.type = v; } redraw(); if ((v === 'image' && !look.image) ) bgPic.click(); if (v === 'video' && !look.video) bgVid.click(); });
-    const reset = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const k of Object.keys(look)) delete look[k]; sz = 0; sizeIn.value = 0; font.value = ''; bgSel.value = ''; color.value = eff().color; dim.value = eff().dim; redraw(); } }, 'Reset to theme');
-    themeSel.addEventListener('change', () => { color.value = eff().color; dim.value = eff().dim; redraw(); });
+    const reset = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const k of Object.keys(look)) delete look[k]; sz = 0; sizeIn.value = 0; font.value = ''; bgSel.value = ''; color.value = eff().color; dim.value = dimOf(eff()); redraw(); } }, 'Reset to theme');
+    themeSel.addEventListener('change', () => { color.value = eff().color; dim.value = dimOf(eff()); redraw(); });
     const cue = h('input', { type: 'text', maxlength: 120, placeholder: 'e.g. Pastor comes up · last time through', value: slide.cue || '' });
     const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, reset);
     body = h('div', { class: 'sled' },
@@ -1253,8 +1253,8 @@ async function themeEditor(base) {
   const imgBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const [m] = await pickMedia({ types: ['image'], multiple: false }); if (m) { t.image = m.file; imgBtn.textContent = m.name; redraw(); } } }, S.media.find((m) => m.file === t.image)?.name || (t.image ? 'Picture chosen' : 'Choose a picture…'));
   const vidBtn = h('button', { class: 'btn', type: 'button', onclick: async () => { const [m] = await pickMedia({ types: ['video'], multiple: false }); if (m) { if (!/\.(mp4|webm)$/.test(m.file)) return toast('Use an MP4 or WebM video.'); t.video = m.file; vidBtn.textContent = m.name; redraw(); } } }, S.media.find((m) => m.file === t.video)?.name || (t.video ? 'Video chosen' : 'Choose a video…'));
   const rowVid = h('label', { class: 'f' }, 'Video (plays muted, loops)', vidBtn);
-  const dim = bind('dim', h('input', { type: 'range', min: 0, max: 85, value: t.dim }), Number);
-  const rowImg = h('label', { class: 'f' }, 'Picture', imgBtn), rowDim = h('label', { class: 'f' }, 'Darken (keeps text readable)', dim);
+  const dim = bind('dim', h('input', { type: 'range', min: 0, max: 85, value: dimOf(t) }), Number);
+  const rowImg = h('label', { class: 'f' }, 'Picture', imgBtn), rowDim = h('label', { class: 'f' }, 'Darken the picture (optional)', dim);
   function sync() { rowC2.style.display = rowAngle.style.display = t.type === 'gradient' ? '' : 'none'; rowImg.style.display = t.type === 'image' ? '' : 'none'; rowVid.style.display = t.type === 'video' ? '' : 'none'; rowDim.style.display = t.type === 'image' || t.type === 'video' ? '' : 'none'; }
   sync(); void gradOnly;
   const err = h('div', { class: 'err' });
