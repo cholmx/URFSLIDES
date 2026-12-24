@@ -429,7 +429,7 @@ function renderItem() {
       ...(g.slides.length ? [h('button', { class: 'btn small', title: 'Choose the theme and background for every slide in this item', text: 'Style all', onclick: () => slidesSettings(g, g.slides) }), h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
     pruneBar(h('div', { class: 'itembar' },
     h('div', { class: 'grp' }, g.type !== 'song' && h('button', { class: 'btn small primary', title: 'Add a slide, a Bible verse, pictures, or text', onclick: (e) => popMenu(e.currentTarget, [['Slide', 'Type a new slide', () => editSlide(g, null)], ['Bible verse', 'Look up a passage', () => scriptureDialog(g)], ['Photo / video', 'From your media files', () => addMediaSlides(g)], ['Paste text', 'Turn notes into slides', () => pasteSlides(g)], ['Import file', 'PowerPoint or text file', () => importSlidesDialog(g)]], 'left') }, icon('plus'), 'Add ▾')),
-    h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
+    h('div', { class: 'grp' }, h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: 'Background music that plays while this item is on screen', onclick: () => musicDialog(g) }, icon('play'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
     selectionBar(g),
     emptyPrompt,
     grid].filter(Boolean));
@@ -1880,7 +1880,7 @@ function syncMusicForGroup(prevId, nextId) {
 }
 function toggleMusic() {
   if (S.music) { S.lastFadeOut = S.music.fadeOut ?? 3; S.music = null; }
-  else { const g = groupById(S.live.groupId) || curGroup(); const mu = g && g.music; if (!mu) return toast('This item has no music — add some with the Music button.'); S.music = { ...mu, auto: false }; }
+  else { const g = groupById(S.live.groupId) || curGroup(); const mu = g && g.music; if (!mu) return toast('This item has no music. Open the item and click Music above its slides to add a song.'); S.music = { ...mu, auto: false }; }
   publish({ force: true }); updateAudioUi();
 }
 function setMix(k, v) { S.mix = { ...S.mix, [k]: Number(v) / 100 }; clearTimeout(setMix.t); setMix.t = setTimeout(() => publish({ force: true }), 60); }
