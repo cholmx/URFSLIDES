@@ -10,7 +10,7 @@ slides and announcements, with a live operator view and a separate projector out
 - Shared song library: paste lyrics, sections (Verse / Chorus / Bridge…) are detected automatically
 - Services made of typed groups: Song, Sermon, Looping, Announcements, Welcome
 - Operator view: color-coded slide grid (colors are operator-only), live preview, next-up line
-- Live controls: click or arrow keys / Space to advance, `B` blank, `L` logo, `F` freeze, `U` undo
+- Live controls: click or arrow keys / Space to advance, `B` blank, `L` logo, `F` hold, `U` undo
 - Edit a slide while it is live; the output updates without interruption
 - Projector output page (`/output/<private-token>`) kept in sync over WebSocket
 - Autosave, version history with restore, conflict detection between team members
@@ -69,7 +69,7 @@ slides and announcements, with a live operator view and a separate projector out
 
 ## Added in phase 7: phone remote
 
-- **Remote button** shows a QR code and a private link. Scan it with a phone camera: big **Next / Previous**, Blank, Logo, Freeze, Back, Welcome, a tappable **slide list** (current slide highlighted), and music / video volume and playback. Swipe the slide card to go forward or back.
+- **Remote button** shows a QR code and a private link. Scan it with a phone camera: big **Next / Previous**, Blank, Logo, Hold, Back, Welcome, a tappable **slide list** (current slide highlighted), and music / video volume and playback. Swipe the slide card to go forward or back.
 - The phone drives the **operator screen that was used most recently**, so only one computer reacts even if several are open. Keep the app open on that computer. The remote shows when no computer is open.
 - "New link" instantly disconnects every phone on the old link. Commands are validated and rate-limited; a phone cannot change content, only move through it.
 - The phone needs an internet connection (it talks to the server like the other screens).

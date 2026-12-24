@@ -193,7 +193,7 @@ export const PRESET_THEMES = [
   mk('forest', 'Classic', { font: 'serif', weight: 500 }),
   mk('royal', 'Gold', { color: '#ffd60a', weight: 700 }),
   mk('slate', 'Large & Bold', { weight: 800, margin: 14 }),
-  mk('black', 'Light', { font: 'light', weight: 500 }),
+  mk('black', 'Light', { font: 'light', weight: 300, color: '#dcdcd6', shadow: false }),
   mk('paper', 'Dark text', { color: '#1c1b19', shadow: false, weight: 600 }),
   mk('lyrics', 'Lower Left', { align: 'left', valign: 'bottom', font: 'light', weight: 600, margin: 20 }),
 ];

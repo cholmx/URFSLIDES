@@ -288,9 +288,9 @@ function renderSide() {
     h('div', { class: 'livebtns' },
       h('button', { class: 'btn pn', text: '◀  Previous', title: 'Previous slide (←)', onclick: () => step(-1) }),
       h('button', { class: 'btn', id: 'bBlank', text: 'Black', title: 'B — turn the whole screen black', onclick: () => toggleMode('blank') }),
-      h('button', { class: 'btn', id: 'bClear', text: 'Hide text', title: 'C — hide the words but keep the background or video', onclick: () => toggleMode('clear') }),
+      h('button', { class: 'btn', id: 'bClear', text: 'Hide words', title: 'C — hide the words but keep the background or video', onclick: () => toggleMode('clear') }),
       h('button', { class: 'btn', id: 'bLogo', text: 'Logo', title: 'L — show your church name', onclick: () => toggleMode('logo') }),
-      h('button', { class: 'btn', id: 'bFreeze', text: 'Freeze', title: 'F — keep the screen exactly as it is while you get ready for the next slide', onclick: toggleFreeze }),
+      h('button', { class: 'btn', id: 'bFreeze', text: 'Hold', title: 'F — hold the screen exactly as it is while you get the next slide ready (nothing changes until you press Hold again)', onclick: toggleFreeze }),
       h('button', { class: 'btn pn primary', text: 'Next  ▶', title: 'Next slide (→ or Space)', onclick: () => step(1) })),
     h('div', { class: 'vctl hidden', id: 'vctl' },
       h('button', { class: 'btn small', id: 'bPlay', onclick: toggleVideo }, icon('pause'), h('span', { id: 'bPlayT', text: 'Pause video' })),
@@ -300,6 +300,7 @@ function renderSide() {
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
       h('label', { class: 'arow', id: 'mvolRow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
       h('label', { class: 'arow', id: 'vvolRow' }, h('span', { class: 'alabel', text: 'Video vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.video * 100), oninput: (e) => setMix('video', e.target.value) }))));
+  $liveWrap.classList.toggle('idle', !svc);
   $side.replaceChildren(head, list, $liveWrap); updateAudioUi(); scheduleOutline(); refreshLive(); tickTimer(); // the live preview is rebuilt with the sidebar, so redraw it
 }
 
@@ -387,13 +388,13 @@ function renderHome() {
     banner,
     !S.services.length ? gettingStarted() : null,
     S.services.length && !S.svc ? nextServiceCard() : null,
-    S.services.length ? null : h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
+    null && h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
       tile('⇪', 'Import slides', () => importSlidesDialog(null)),
       tile('🖥', 'Displays', showDisplays),
       S.user.isAdmin && tile('👥', 'Team', showTeam))),
-    h('div', { class: 'row', style: 'align-items:center;gap:12px;justify-content:space-between' }, h('h3', { class: 'section', style: 'margin:0', text: 'Services' }), h('div', { class: 'row', style: 'gap:8px;align-items:center' }, S.services.length > 4 &&  h('input', { type: 'search', class: 'svcfind', placeholder: 'Find a service…', oninput: (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('table.list tbody tr').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } }), h('button', { class: 'btn small primary', text: 'New service', onclick: newServiceDialog }))),
+    h('div', { class: 'row', style: 'align-items:center;gap:12px;justify-content:space-between;margin-top:18px' }, h('h3', { class: 'section', style: 'margin:0', text: 'Services' }), h('div', { class: 'row', style: 'gap:8px;align-items:center' }, S.services.length > 4 &&  h('input', { type: 'search', class: 'svcfind', placeholder: 'Find a service…', oninput: (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('table.list tbody tr').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } }), h('button', { class: 'btn small primary', text: 'New service', onclick: newServiceDialog }))),
     S.services.length ? h('table', { class: 'list' },
       h('thead', {}, h('tr', {}, ['Date', 'Time', 'Name', 'Last modified', '', '', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, S.services.map((s) => h('tr', { class: 'row', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } },
@@ -2141,7 +2142,7 @@ async function runChecks() {
     const st = await api('/outputs/status'); const outs = await api('/outputs');
     for (const o of outs) { const n = (st.outputs.find((x) => x.id === o.id) || {}).connected || 0; const backup = o.config.mirrorOf;
       if (n) add('ok', `${o.name} is connected`, `${n} screen${n > 1 ? 's' : ''} showing this output.`);
-      else add(backup ? 'warn' : 'warn', `${o.name} isn’t open anywhere`, backup ? 'This is a backup output — have it open on the second computer.' : 'Open its link on the screen that should show it. Outputs opened on this computer count only when this page is online.', { label: 'Open here', run: () => window.open(`${location.origin}/output/${o.token}`, 'wp-output-' + o.id, 'popup,width=1280,height=720') }); }
+      else add('info', `${o.name} isn’t open yet`, backup ? 'This is a backup output — have it open on the second computer.' : 'Open its link on the screen that should show it. Outputs opened on this computer count only when this page is online.', { label: 'Open here', run: () => window.open(`${location.origin}/output/${o.token}`, 'wp-output-' + o.id, 'popup,width=1280,height=720') }); }
     if (!outs.some((o) => o.config.mirrorOf)) add('info', 'No backup output set up', 'Add a display that is “a backup of” the main screen, and keep it open on another computer in case the first fails.', { label: 'Outputs…', run: showOutputs });
   } catch { add('warn', 'Couldn’t check outputs', 'You appear to be offline.'); }
   // offline readiness
