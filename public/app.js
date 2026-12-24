@@ -718,8 +718,8 @@ async function addScriptureToService(refText, abbr, index) {
 function addMediaToService(m, index) {
   if (!S.svc) return toast('Open a service first');
   if (m.type === 'audio') return toast('Music is added from an item’s Music button.');
-  insertGroup({ id: uid(), type: 'looping', title: m.name.replace(/\.[^.]+$/, '').slice(0, 60), notes: '', loop: { on: false, seconds: 8 }, slides: [{ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: m.name, fit: 'contain', loop: false, mute: false } }] }, index);
-  toast(`Added “${m.name}”`);
+  insertGroup({ id: uid(), type: 'looping', title: mBase(m).replace(/\.[^.]+$/, '').slice(0, 60), notes: '', loop: { on: false, seconds: 8 }, slides: [{ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: mBase(m), fit: 'contain', loop: false, mute: false } }] }, index);
+  toast(`Added “${mBase(m)}”`);
 }
 
 // ---------- library panel: songs, scripture and media beside the service; click or drag to add ----------
@@ -801,8 +801,8 @@ function renderLib() {
     } else if (S.lib.tab === 'media') {
       const ql = q.toLowerCase();
       const hits = S.media.filter((m) => m.type !== 'audio' && (!ql || m.name.toLowerCase().includes(ql)));
-      body.replaceChildren(...(hits.length ? [h('div', { class: 'libmedia' }, hits.map((m) => h('div', { class: 'libtile', draggable: true, title: m.name + ' — click + or drag', ondragstart: (e) => libDrag(e, { kind: 'media', id: m.id }), ondblclick: () => addMediaToService(m) },
-        mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true }), h('button', { class: 'icon', text: '＋', onclick: (e) => { e.stopPropagation(); addMediaToService(m); } }), h('div', { class: 'l2', text: m.name }))))] : [h('div', { class: 'empty', text: 'No pictures or videos yet — upload them on the Media tab.' })]));
+      body.replaceChildren(...(hits.length ? [h('div', { class: 'libmedia' }, hits.map((m) => h('div', { class: 'libtile', draggable: true, title: mBase(m) + ' — click + or drag', ondragstart: (e) => libDrag(e, { kind: 'media', id: m.id }), ondblclick: () => addMediaToService(m) },
+        mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true }), h('button', { class: 'icon', text: '＋', onclick: (e) => { e.stopPropagation(); addMediaToService(m); } }), h('div', { class: 'l2', text: mBase(m) }))))] : [h('div', { class: 'empty', text: 'No pictures or videos yet — upload them on the Media tab.' })]));
     } else {
       const my = ++seq; if (!q) { body.replaceChildren(h('div', { class: 'empty', text: 'Type a passage, like Romans 8:28-30 or Psalm 23.' })); return; }
       try {
@@ -1789,48 +1789,90 @@ async function uploadFiles(files, ui) {
   cache.set('media', S.media);
   return out;
 }
-const mediaTile = (m, { onclick, sel } = {}) => h('div', { class: 'mtile' + (sel ? ' sel' : ''), onclick },
+// Folders: a file's folder is the part of its name before " › " (no database change needed, so it works everywhere)
+const FSEP = ' › ';
+const mFolder = (m) => { const n = (m && m.name) || ''; const i = n.indexOf(FSEP); return i > 0 ? n.slice(0, i) : ''; };
+const mBase = (m) => { const n = (m && m.name) || ''; const i = n.indexOf(FSEP); return i > 0 ? n.slice(i + FSEP.length) : n; };
+const cleanFolder = (v) => String(v || '').replace(/[›\\/<>"]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 40);
+const mFolders = () => [...new Set([...S.media.map(mFolder).filter(Boolean), ...(S.extraFolders || [])])].sort((x, y) => x.localeCompare(y));
+async function moveMedia(m, folder) {
+  const name = (folder ? folder + FSEP : '') + mBase(m);
+  const r = await api('/media/' + m.id, { method: 'PUT', body: { name } }); m.name = (r && r.name) || name; cache.set('media', S.media);
+}
+const mediaTile = (m, { onclick, sel, showFolder } = {}) => h('div', { class: 'mtile' + (sel ? ' sel' : ''), onclick },
   h('div', { class: 'mt-img' }, m.type === 'audio' ? h('div', { class: 'aicon' }, icon('music')) : mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true })),
-  h('div', { class: 'mt-name', text: m.name, title: m.name }), h('div', { class: 'mt-sub', text: m.type + ' · ' + fmtSize(m.size) }));
+  h('div', { class: 'mt-name', text: mBase(m), title: mBase(m) }), h('div', { class: 'mt-sub', text: m.type + ' · ' + fmtSize(m.size) }));
 
 /** Pick from the library (and upload new). Returns array of media rows. */
 async function pickMedia({ types = ['image', 'video', 'audio'], multiple = true } = {}) {
   let chosen = []; const grid = h('div', { class: 'mgrid' }); const ups = h('div', { class: 'uplist' });
   const accept = { image: 'image/*', video: 'video/*', audio: 'audio/*' };
+  let pf = null; // folder filter inside the picker
+  const fbar = h('div', { class: 'folderbar', style: 'margin:0' });
+  const drawFolders = () => { const fs = mFolders(); fbar.replaceChildren(...(fs.length ? [h('button', { class: 'chipbtn' + (pf === null ? ' on' : ''), onclick: () => { pf = null; drawFolders(); draw(); } }, 'All'), ...fs.map((f) => h('button', { class: 'chipbtn' + (pf === f ? ' on' : ''), onclick: () => { pf = f; drawFolders(); draw(); } }, '📁 ' + f)), h('button', { class: 'chipbtn' + (pf === '' ? ' on' : ''), onclick: () => { pf = ''; drawFolders(); draw(); } }, 'No folder')] : [])); };
   const draw = () => {
-    const items = S.media.filter((m) => types.includes(m.type));
+    const items = S.media.filter((m) => types.includes(m.type) && (pf === null || mFolder(m) === pf));
     grid.replaceChildren(...items.map((m) => mediaTile(m, { sel: chosen.includes(m.id), onclick: () => { chosen = multiple ? (chosen.includes(m.id) ? chosen.filter((x) => x !== m.id) : [...chosen, m.id]) : [m.id]; draw(); } })));
     if (!items.length) grid.replaceChildren(h('div', { class: 'empty', text: 'Nothing here yet — upload a file.' }));
   };
   const inp = h('input', { type: 'file', multiple, accept: types.map((t) => accept[t]).join(','), class: 'hidden', onchange: async () => { const added = await uploadFiles([...inp.files], ups); added.forEach((m) => { if (!chosen.includes(m.id) && types.includes(m.type)) chosen = multiple ? [...chosen, m.id] : [m.id]; }); inp.value = ''; draw(); } });
-  draw();
-  const body = h('div', { class: 'picker' }, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => inp.click() }, icon('upload'), 'Upload…'), inp, h('span', { class: 'sub', text: 'Images, ' + (types.includes('video') ? 'videos, ' : '') + 'or audio you have the rights to use.' })), ups, grid);
+  drawFolders(); draw();
+  const body = h('div', { class: 'picker' }, h('div', { class: 'row' }, h('button', { class: 'btn', onclick: () => inp.click() }, icon('upload'), 'Upload…'), inp, h('span', { class: 'sub', text: 'Images, ' + (types.includes('video') ? 'videos, ' : '') + 'or audio you have the rights to use.' })), fbar, ups, grid);
   const r = await modal('Choose ' + (types.length === 1 ? types[0] : 'media'), body, [{ label: 'Cancel', value: null }, { label: 'Choose', cls: 'primary', action: () => (chosen.length ? true : (toast('Pick something first'), false)) }]);
   return r ? chosen.map((id) => S.media.find((m) => m.id === id)).filter(Boolean) : [];
 }
 
+// the folder shown on the Media page: null = everything, '' = files in no folder, otherwise a folder name
+const folderPick = (cur, { withNew = true, none = 'No folder' } = {}) => {
+  const sel = h('select', {}, h('option', { value: '', text: none }), ...mFolders().map((f) => h('option', { value: f, text: '📁 ' + f, selected: f === cur })), withNew ? h('option', { value: '__new', text: '＋ New folder…' }) : null);
+  return sel;
+};
+async function uploadIntoFolder(files, ui, folder) {
+  const added = await uploadFiles(files, ui);
+  if (folder) for (const m of added) { try { await moveMedia(m, folder); } catch { /* keep it in the library */ } }
+  return added;
+}
 function renderMedia() {
   const ups = h('div', { class: 'uplist' });
-  const inp = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*,audio/*', class: 'hidden', onchange: async () => { await uploadFiles([...inp.files], ups); inp.value = ''; renderMedia(); } });
+  const cur = S.mediaFolder === undefined ? null : S.mediaFolder;
+  const inp = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*,audio/*', class: 'hidden', onchange: async () => { await uploadIntoFolder([...inp.files], ups, cur); inp.value = ''; renderMedia(); } });
   const q = (S.mediaQ || '').toLowerCase(), ty = S.mediaType || '';
-  const tiles = S.media.filter((m) => (!ty || m.type === ty) && (!q || (m.name || '').toLowerCase().includes(q))).map((m) => mediaTile(m, { onclick: () => mediaActions(m) }));
-  const zone = h('div', { class: 'dropzone', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: async (e) => { e.preventDefault(); zone.classList.remove('over'); await uploadFiles([...e.dataTransfer.files], ups); renderMedia(); } },
-    icon('upload'), h('span', { text: 'Drop images, videos and music here, or ' }), h('button', { class: 'btn small', onclick: () => inp.click() }, 'Choose files'), inp);
-  $main.replaceChildren(...[h('div', { class: 'view-head' }, h('h2', { text: 'Media' }), h('span', { class: 'sub', text: S.media.length + ' files' })), zone, ups,
-    S.media.length > 6 && h('div', { class: 'row', style: 'gap:8px;margin:10px 0' }, h('input', { type: 'search', placeholder: 'Search media…', value: S.mediaQ || '', oninput: (e) => { S.mediaQ = e.target.value; const pos = e.target.selectionStart; renderMedia(); const n = document.querySelector('input[placeholder="Search media…"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } }), h('select', { onchange: (e) => { S.mediaType = e.target.value; renderMedia(); } }, [['', 'Everything'], ['image', 'Pictures'], ['video', 'Videos'], ['audio', 'Music']].map(([v, l]) => h('option', { value: v, text: l, selected: (S.mediaType || '') === v })))),
-    tiles.length ? h('div', { class: 'mgrid' }, tiles) : h('div', { class: 'empty', text: S.media.length ? 'Nothing matches.' : 'No media yet — drop pictures, videos or music above.' })].filter(Boolean));
+  const inFolder = (m) => cur === null || mFolder(m) === cur;
+  const tiles = S.media.filter((m) => inFolder(m) && (!ty || m.type === ty) && (!q || (m.name || '').toLowerCase().includes(q))).map((m) => mediaTile(m, { onclick: () => mediaActions(m), showFolder: cur === null }));
+  const zone = h('div', { class: 'dropzone', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: async (e) => { e.preventDefault(); zone.classList.remove('over'); await uploadIntoFolder([...e.dataTransfer.files], ups, cur); renderMedia(); } },
+    icon('upload'), h('span', { text: cur ? `Drop files here to put them in “${cur}”, or ` : 'Drop images, videos and music here, or ' }), h('button', { class: 'btn small', onclick: () => inp.click() }, 'Choose files'), inp);
+  const folders = mFolders(); const unfiled = S.media.filter((m) => !mFolder(m)).length;
+  const chip = (label, val, n) => h('button', { class: 'chipbtn' + (cur === val ? ' on' : ''), onclick: () => { S.mediaFolder = val; renderMedia(); } }, label, n != null ? h('span', { class: 'n', text: n }) : null);
+  const bar = (folders.length || cur !== null) ? h('div', { class: 'folderbar' }, chip('All', null, S.media.length), ...folders.map((f) => chip('📁 ' + f, f, S.media.filter((m) => mFolder(m) === f).length)), folders.length ? chip('No folder', '', unfiled) : null,
+    h('button', { class: 'chipbtn add', title: 'Make a new folder', onclick: newMediaFolder }, '＋ New folder')) : h('div', { class: 'folderbar' }, h('button', { class: 'chipbtn add', title: 'Group your pictures, videos and music into folders', onclick: newMediaFolder }, '＋ New folder'));
+  const folderTools = cur ? h('div', { class: 'row', style: 'gap:8px;margin:0 0 10px' }, h('button', { class: 'btn small', text: 'Rename folder', onclick: async () => { const v = cleanFolder(await promptText('Rename folder', 'Name', cur)); if (!v || v === cur) return; for (const m of S.media.filter((x) => mFolder(x) === cur)) await moveMedia(m, v); S.extraFolders = (S.extraFolders || []).filter((f) => f !== cur); S.mediaFolder = v; renderMedia(); } }),
+    h('button', { class: 'btn small', text: 'Remove folder', title: 'The files stay in your library, just without a folder', onclick: async () => { if (!(await confirmBox(`Remove the folder “${cur}”? Its files are kept, with no folder.`, 'Remove'))) return; for (const m of S.media.filter((x) => mFolder(x) === cur)) await moveMedia(m, ''); S.extraFolders = (S.extraFolders || []).filter((f) => f !== cur); S.mediaFolder = null; renderMedia(); } })) : null;
+  $main.replaceChildren(...[h('div', { class: 'view-head' }, h('h2', { text: cur ? '📁 ' + cur : cur === '' ? 'No folder' : 'Media' }), h('span', { class: 'sub', text: tiles.length + (tiles.length === 1 ? ' file' : ' files') })), bar, folderTools, zone, ups,
+    S.media.length > 6 && h('div', { class: 'row', style: 'gap:8px;margin:10px 0' }, h('input', { type: 'search', placeholder: 'Search media…', value: S.mediaQ || '', oninput: (e) => { S.mediaQ = e.target.value; const pos = e.target.selectionStart; renderMedia(); const el = document.querySelector('.main input[type=search]'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } } }),
+      h('select', { onchange: (e) => { S.mediaType = e.target.value; renderMedia(); } }, [['', 'All types'], ['image', 'Pictures'], ['video', 'Videos'], ['audio', 'Music']].map(([v, l]) => h('option', { value: v, text: l, selected: (S.mediaType || '') === v })))),
+    tiles.length ? h('div', { class: 'mgrid' }, tiles) : h('div', { class: 'empty', text: S.media.length ? (cur ? 'This folder is empty — drop files above, or open a file and choose “Move to folder”.' : 'Nothing matches.') : 'No media yet — drop pictures, videos or music above.' })].filter(Boolean));
+}
+async function newMediaFolder() {
+  const v = cleanFolder(await promptText('New folder', 'Folder name', '')); if (!v) return;
+  S.extraFolders = [...new Set([...(S.extraFolders || []), v])]; S.mediaFolder = v; renderMedia();
 }
 async function mediaActions(m) {
-  const r = await modal(m.name, h('div', { class: 'mpreview' }, m.type === 'audio' ? h('audio', { src: mediaUrl(m.file), controls: true }) : m.type === 'video' ? h('video', { src: mediaUrl(m.file), controls: true }) : h('img', { src: mediaUrl(m.file) }), h('div', { class: 'sub', text: m.type + ' · ' + fmtSize(m.size) })),
-    [{ label: 'Delete', cls: 'danger', value: 'del' }, { label: 'Rename', value: 'ren' }, { label: 'Done', cls: 'primary', value: null }]);
-  if (r === 'ren') { const v = await promptText('Rename', 'Name', m.name); if (v) { await api('/media/' + m.id, { method: 'PUT', body: { name: v } }); m.name = v; cache.set('media', S.media); } }
-  if (r === 'del' && await confirmBox(`Delete “${m.name}”? Slides, themes or music that use it will show nothing.`)) { await api('/media/' + m.id, { method: 'DELETE' }); S.media = S.media.filter((x) => x.id !== m.id); cache.set('media', S.media); }
+  const fsel = folderPick(mFolder(m)); fsel.value = mFolder(m);
+  const preview = m.type === 'audio' ? h('audio', { src: mediaUrl(m.file), controls: true }) : m.type === 'video' ? h('video', { src: mediaUrl(m.file), controls: true }) : h('img', { src: mediaUrl(m.file) });
+  const r = await modal(mBase(m), h('div', { class: 'mpreview' }, preview, h('div', { class: 'sub', text: m.type + ' · ' + fmtSize(m.size) }), h('label', { class: 'f', style: 'width:100%;margin-top:10px' }, 'Folder', fsel)),
+    [{ label: 'Delete', cls: 'danger', value: 'del' }, { label: 'Rename', value: 'ren' }, { label: 'Done', cls: 'primary', value: 'done' }]);
+  if (r) {
+    let target = fsel.value; if (target === '__new') { target = cleanFolder(await promptText('New folder', 'Folder name', '')); if (target) S.extraFolders = [...new Set([...(S.extraFolders || []), target])]; else target = mFolder(m); }
+    if (r === 'ren') { const v = await promptText('Rename', 'Name', mBase(m)); if (v) { const nm = (target ? target + FSEP : '') + v.replace(/[›\\/]/g, ' ').trim(); await api('/media/' + m.id, { method: 'PUT', body: { name: nm } }); m.name = nm; cache.set('media', S.media); } else if (target !== mFolder(m)) await moveMedia(m, target); }
+    else if (r === 'del') { if (await confirmBox(`Delete “${mBase(m)}”? Slides, themes or music that use it will show nothing.`)) { await api('/media/' + m.id, { method: 'DELETE' }); S.media = S.media.filter((x) => x.id !== m.id); cache.set('media', S.media); } }
+    else if (target !== mFolder(m)) await moveMedia(m, target);
+  }
   renderMedia();
 }
 async function addMediaSlides(g) {
   const picked = await pickMedia({ types: ['image', 'video'], multiple: true });
   if (!picked.length) return;
-  for (const m of picked) g.slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: m.name, fit: 'contain', loop: false, mute: false } });
+  for (const m of picked) g.slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: mBase(m), fit: 'contain', loop: false, mute: false } });
   touch(); renderCenter(); renderSide();
 }
 
@@ -2105,7 +2147,7 @@ function openSearch() {
     }
     if (q) for (const sg of S.songs.filter((x) => x.title.toLowerCase().includes(q) || x.lyrics.toLowerCase().includes(q)).slice(0, 6)) results.push({ tag: 'Song', label: sg.title, sub: S.svc ? 'Add to service' : 'Open', run: () => (S.svc ? addSongToService(sg) : songDialog(sg)) });
     const media = q ? S.media.filter((m) => m.name.toLowerCase().includes(q)).slice(0, 3) : [];
-    for (const m of media) results.push({ tag: 'Media', label: m.name, sub: m.type, run: () => { S.view = 'media'; renderMain(); } });
+    for (const m of media) results.push({ tag: 'Media', label: mBase(m), sub: m.type, run: () => { S.view = 'media'; renderMain(); } });
     draw();
     if (/[a-z]/i.test(q) && /\d/.test(q) && q.length > 2 && S.translations.length) { // looks like a reference
       try {
@@ -2358,7 +2400,7 @@ async function importSlidesDialog(target) {
       if (pics.checked) for (const im of s.images) {
         let m = uploaded.get(im.path);
         if (!m) { try { const f = new File([await im.bytes()], `${deckName} – slide ${s.n}.${im.ext}`.slice(0, 120)); m = await uploadFile(f, () => {}); if (!S.media.some((x) => x.id === m.id)) S.media.unshift(m); uploaded.set(im.path, m); } catch { failed++; continue; } }
-        slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: 'image', name: m.name, fit: 'contain', loop: false, mute: false } });
+        slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: 'image', name: mBase(m), fit: 'contain', loop: false, mute: false } });
       }
     }
     cache.set('media', S.media);
