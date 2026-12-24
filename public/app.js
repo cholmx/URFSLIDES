@@ -18,7 +18,7 @@ const S = {
 };
 
 
-try { const ap = localStorage.getItem('wp_appearance'); if (ap === 'light' || ap === 'dark') document.documentElement.dataset.theme = ap; } catch { /* ignore */ }
+try { const ap = localStorage.getItem('wp_appearance'); if (ap === 'light' || ap === 'dark') document.documentElement.dataset.theme = ap; else if (ap !== 'auto') document.documentElement.dataset.theme = 'dark'; } catch { document.documentElement.dataset.theme = 'dark'; }
 const P = {
   plus: '<path d="M12 5v14M5 12h14"/>', pencil: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
   copy: '<rect x="9" y="9" width="11" height="11" rx="2.5"/><path d="M5 15V6.5A2.5 2.5 0 0 1 7.5 4H15"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
@@ -1703,8 +1703,8 @@ function showAccount() {
   const cur = h('input', { type: 'password', placeholder: 'Current password' }), nw = h('input', { type: 'password', placeholder: 'New password (8+)' }); const err = h('div', { class: 'err' });
   modal('Account & settings', h('div', { style: 'display:flex;flex-direction:column;gap:10px;min-width:min(380px,86vw)' }, h('div', { class: 'sub', text: S.user.email }),
     h('div', { class: 'row', style: 'gap:8px;flex-wrap:wrap' }, S.user.isAdmin && h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showTeam(); } }, icon('users'), 'Team & invites'), h('button', { class: 'btn small', onclick: (e) => { e.target.closest('dialog').close(); showKeys(); } }, icon('keyboard'), 'Keyboard shortcuts')),
-    h('label', { class: 'f' }, 'Appearance', h('select', { onchange: (e) => { const v = e.target.value; if (v === 'auto') { localStorage.removeItem('wp_appearance'); delete document.documentElement.dataset.theme; } else { localStorage.setItem('wp_appearance', v); document.documentElement.dataset.theme = v; } } },
-      [['auto', 'Automatic (match this computer)'], ['light', 'Light'], ['dark', 'Dark']].map(([v, l]) => h('option', { value: v, text: l, selected: (localStorage.getItem('wp_appearance') || 'auto') === v })))),
+    h('label', { class: 'f' }, 'Appearance', h('select', { onchange: (e) => { const v = e.target.value; if (v === 'auto') { localStorage.setItem('wp_appearance', 'auto'); delete document.documentElement.dataset.theme; } else { localStorage.setItem('wp_appearance', v); document.documentElement.dataset.theme = v; } } },
+      [['dark', 'Dark'], ['light', 'Light'], ['auto', 'Automatic (match this computer)']].map(([v, l]) => h('option', { value: v, text: l, selected: (localStorage.getItem('wp_appearance') || 'dark') === v })))),
     h('label', { class: 'f' }, 'Song credits on screen (copyright and CCLI number)', h('select', { onchange: (e) => { localStorage.setItem('wp_songfooter', e.target.value); toast('Saved — applies to songs you add from now on'); } },
       [['last', 'Show on the last slide'], ['first', 'Show on the first slide'], ['both', 'Show on first and last'], ['off', 'Never show']].map(([v, l]) => h('option', { value: v, text: l, selected: (localStorage.getItem('wp_songfooter') || 'last') === v })))),
     h('b', { text: 'Change password' }), cur, nw, err),
