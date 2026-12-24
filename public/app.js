@@ -283,7 +283,7 @@ function renderSide() {
     list.append(h('button', { class: 'additem', onclick: addItemDialog }, icon('plus'), 'Add to service'));
   }
   $liveWrap = h('div', { class: 'liveboxwrap' },
-    h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'svctimer', class: 'svctimer', style: 'display:none', title: 'Time since the first slide went live. Click to reset.', onclick: () => { S.liveStart = null; tickTimer(); } }), h('span', { id: 'livepos' })),
+    h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
     h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix a typo in the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
     h('div', { class: 'livebtns' },
       h('button', { class: 'btn pn', text: '◀  Previous', title: 'Previous slide (←)', onclick: () => step(-1) }),
