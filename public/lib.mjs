@@ -151,13 +151,13 @@ export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) 
   void min; void max;
   const cs = getComputedStyle(textEl), fsz = parseFloat(cs.fontSize) || 16;
   const m = document.createElement('div');
-  Object.assign(m.style, { position: 'fixed', left: '-99999px', top: '0', visibility: 'hidden', pointerEvents: 'none', width: wv * 0.99 + 'px', whiteSpace: cs.whiteSpace, fontFamily: cs.fontFamily, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, textTransform: cs.textTransform, textAlign: cs.textAlign, overflowWrap: 'normal', wordBreak: cs.wordBreak, boxSizing: 'border-box',
+  Object.assign(m.style, { position: 'fixed', left: '-99999px', top: '0', visibility: 'hidden', pointerEvents: 'none', width: wv * 0.97 + 'px', whiteSpace: cs.whiteSpace, fontFamily: cs.fontFamily, fontWeight: cs.fontWeight, fontStyle: cs.fontStyle, textTransform: cs.textTransform, textAlign: cs.textAlign, overflowWrap: 'normal', wordBreak: cs.wordBreak, boxSizing: 'border-box',
     lineHeight: cs.lineHeight === 'normal' ? 'normal' : String(parseFloat(cs.lineHeight) / fsz), letterSpacing: cs.letterSpacing === 'normal' ? 'normal' : (parseFloat(cs.letterSpacing) * k) + 'px' }); // letter-spacing is an absolute length here, so it scales with the box, not the font
   m.textContent = textEl.textContent;
   document.body.appendChild(m);
   const fits = (f) => {
     m.style.fontSize = f + 'px';
-    return m.scrollHeight <= hv + 1 && m.scrollWidth <= wv * 0.99 + 1; // scroll sizes are whole pixels; a too-long word overflows sideways
+    return m.scrollHeight <= hv + 1 && m.scrollWidth <= wv * 0.97 + 1; // scroll sizes are whole pixels; a too-long word overflows sideways
   };
   const solve = () => { let lo = minV, hi = Math.min(maxV, hv); if (!fits(hi)) { while (hi - lo > 0.5) { const mid = (lo + hi) / 2; if (fits(mid)) lo = mid; else hi = mid; } hi = lo; } return hi; };
   // First choice: no line may break, so a long line makes everything smaller. A paragraph with no line breaks of its own would end up

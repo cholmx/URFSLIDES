@@ -226,10 +226,10 @@ function renderMain() {
       h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('media', 'Media files'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
-      h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, Bible verses and media you can add to your service', onclick: toggleLib }, icon('plus'), 'Library'),
+      h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, Bible verses and media you can add to your service', onclick: toggleLib }, icon('plus'), h('span', { class: 'lb', text: 'Library' })),
       h('button', { class: 'btn small', title: 'Phone remote, pre-service checklist, song usage report', onclick: (e) => toolsMenu(e.currentTarget), text: 'Tools ▾' }),
       h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find…' }), h('kbd', { text: '/' })),
-      h('button', { class: 'btn small', onclick: showDisplays }, icon('display'), 'Displays'),
+      h('button', { class: 'btn small', title: 'Displays — projector, stage screen, stream overlay', onclick: showDisplays }, icon('display'), h('span', { class: 'lb', text: 'Displays' })),
       h('button', { class: 'btn small', title: 'Account and settings (appearance, team, shortcuts)', text: S.user.name + ' ▾', onclick: showAccount })),
     (() => { $main = h('div', { class: 'main' }); wireMainDrop($main); return $main; })(),
     (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
@@ -274,7 +274,7 @@ function renderSide() {
       h('span', { class: 'ctl' },
         h('button', { class: 'icon', text: '↑', title: 'Move up', disabled: i === 0, onclick: (e) => { e.stopPropagation(); moveGroup(i, i - 1); } }),
         h('button', { class: 'icon', text: '↓', title: 'Move down', disabled: i === svc.groups.length - 1, onclick: (e) => { e.stopPropagation(); moveGroup(i, i + 1); } }),
-        h('button', { class: 'icon', text: '✕', title: 'Remove', onclick: async (e) => { e.stopPropagation(); if (await confirmBox(`Remove “${g.title || t.label}” from this service?`, 'Remove')) removeGroup(g.id); } })));
+        h('button', { class: 'icon', text: '✕', title: 'Remove', onclick: (e) => { e.stopPropagation(); removeGroup(g.id); } })));
       sortable(el, list, (from, to) => moveGroup(svc.groups.findIndex((x) => x.id === from), svc.groups.findIndex((x) => x.id === to)));
       list.append(el);
     });
@@ -938,9 +938,15 @@ async function editServiceDetails(s) {
 }
 function moveGroup(a, b) { const gs = S.svc.groups; if (a < 0 || b < 0 || b >= gs.length) return; gs.splice(b, 0, gs.splice(a, 1)[0]); touch(); renderSide(); }
 function removeGroup(id) {
+  const at = S.svc.groups.findIndex((g) => g.id === id); if (at < 0) return;
+  const gone = S.svc.groups[at], was = S.itemId, wasView = S.view;
   S.svc.groups = S.svc.groups.filter((g) => g.id !== id);
   if (S.itemId === id) { S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; }
   touch(); renderMain();
+  toast(`Removed “${gone.title || (GROUP_TYPES[gone.type] || {}).label || 'item'}”`, { label: 'Undo', run: () => {
+    if (!S.svc || S.svc.groups.some((g) => g.id === id)) return;
+    S.svc.groups.splice(Math.min(at, S.svc.groups.length), 0, gone); S.itemId = was === id ? id : S.itemId; if (wasView === 'item' && was === id) S.view = 'item';
+    touch(); renderMain(); } });
 }
 async function showHistory() {
   let versions; try { versions = await api('/services/' + S.svc.id + '/versions'); } catch (e) { return toast(e.offline ? 'History needs a connection.' : e.message); }
