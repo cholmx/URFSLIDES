@@ -155,14 +155,6 @@ async function boot() {
   connectWs();
   renderMain();
   setInterval(pollRemote, 10000);
-  const checkScreens = async () => {
-    const w = document.getElementById('outwarn'); if (!w) return;
-    const onAir = S.svc && S.live && (S.live.slideId || S.live.mode === 'logo' || S.live.mode === 'blank' || S.live.mode === 'clear');
-    if (!onAir || !S.online) { w.style.display = 'none'; return; }
-    try { const st = await api('/outputs/status'); const outs = S.outputs || []; const main = st.outputs.filter((o) => (outs.find((x) => x.id === o.id) || { config: { kind: 'main' } }).config.kind === 'main');
-      w.style.display = main.length && !main.some((o) => Number(o.connected) > 0) ? '' : 'none'; } catch { w.style.display = 'none'; }
-  };
-  setInterval(checkScreens, 6000);
   setInterval(retrySave, 8000);
   window.addEventListener('online', retrySave);
   window.addEventListener('beforeunload', (e) => { if (S.saveState !== 'saved') { e.preventDefault(); e.returnValue = ''; } });
@@ -291,7 +283,6 @@ function renderSide() {
   $liveWrap = h('div', { class: 'liveboxwrap' },
     h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'svctimer', class: 'svctimer', style: 'display:none', title: 'Time since the first slide went live. Click to reset.', onclick: () => { S.liveStart = null; tickTimer(); } }), h('span', { id: 'livepos' })),
     h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix a typo in the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
-    h('div', { class: 'outwarn', id: 'outwarn', style: 'display:none' }, h('span', { text: 'No projector screen is open.' }), h('button', { class: 'btn small', text: 'Show it', onclick: () => showDisplays() })),
     h('div', { class: 'livebtns' },
       h('button', { class: 'btn pn', text: '◀  Previous', title: 'Previous slide (←)', onclick: () => step(-1) }),
       h('button', { class: 'btn', id: 'bBlank', text: 'Black', title: 'B — turn the whole screen black', onclick: () => toggleMode('blank') }),
@@ -1241,7 +1232,7 @@ async function themeEditor(base) {
   const size = bind('size', h('input', { type: 'range', min: 0, max: 30, value: t.size || 0 }), Number);
   const showSize = () => { sizeLbl.textContent = t.size ? t.size + '% of screen height' : 'Auto (as large as fits)'; };
   size.addEventListener('input', showSize); showSize();
-  const margin = bind('margin', h('input', { type: 'range', min: 2, max: 30, value: t.margin }), Number);
+  const margin = bind('margin', h('input', { type: 'range', min: 10, max: 30, value: Math.max(10, t.margin) }), Number);
   const marginLbl = h('span', { class: 'sub' }); const showMargin = () => { marginLbl.textContent = t.margin + '% on each side'; };
   margin.addEventListener('input', showMargin); showMargin();
   const gradOnly = [c2, angle].map((el) => el.closest ? el : el);

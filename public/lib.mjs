@@ -183,6 +183,8 @@ export function fontCss(key) {
   if (typeof key === 'string' && key.startsWith('gf:') && /^[A-Za-z0-9 ]{2,60}$/.test(key.slice(3))) return `"${key.slice(3)}",${FONTS.system.css}`;
   return (FONTS[key] || FONTS.system).css;
 }
+/** Side margin in percent. Anything under 10 is an old narrow default (6%), which let words run to the edges, so it counts as the 20% standard. */
+export const themeMargin = (m) => { m = Number(m); return Number.isFinite(m) && m >= 10 ? Math.min(30, m) : 20; };
 export const THEME_BASE = { type: 'gradient', image: '', video: '', dim: 35, c1: '#0a1e3d', c2: '#0e4a63', angle: 135, color: '#ffffff', font: 'system', weight: 600, uppercase: false, align: 'center', valign: 'middle', shadow: true, size: 0, margin: 20 };
 const mk = (id, name, o) => ({ ...THEME_BASE, id: 'preset:' + id, name, preset: true, ...o });
 export const PRESET_THEMES = [
@@ -219,7 +221,7 @@ export function themeCss(t) {
     textTransform: t.uppercase ? 'uppercase' : 'none', textAlign: t.align,
     textShadow: t.shadow ? '0 2px 10px rgba(0,0,0,.55)' : 'none',
     alignItems: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[t.valign] || 'center',
-    boxWidth: (100 - 2 * t.margin) + '%', boxHeight: '84%',
+    boxWidth: (100 - 2 * themeMargin(t.margin)) + '%', boxHeight: '84%',
   };
 }
 
