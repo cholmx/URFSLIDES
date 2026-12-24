@@ -86,8 +86,8 @@ function tickCd() {
   const show = left != null && cdInfo;
   const text = show ? fmtCountdown(left) : '';
   if (cfg.kind === 'stage') { const l = document.getElementById('mcd'); if (l) l.textContent = show ? (cdInfo.label ? cdInfo.label + ' ' : '') + text : ''; cdEl.style.display = 'none'; return; }
-  if (!show) { cdEl.classList.remove('vis'); clearTimeout(cdHide); cdHide = setTimeout(() => { if (!cdEl.classList.contains('vis')) cdEl.style.display = 'none'; }, 550); return; }
-  clearTimeout(cdHide);
+  if (!show) { cdEl.classList.remove('vis'); if (!cdHide) cdHide = setTimeout(() => { cdHide = 0; if (!cdEl.classList.contains('vis')) cdEl.style.display = 'none'; }, 550); return; }
+  clearTimeout(cdHide); cdHide = 0;
   const secs = Math.max(0, Math.ceil(left / 1000));
   cdEl.className = (cdInfo.style === 'center' ? 'center' : 'corner') + (secs <= 10 && secs > 0 ? ' hurry' : '') + (cdEl.classList.contains('vis') ? ' vis' : '');
   const c = themeCss(cdTheme || THEME_BASE); // follow the slide's theme: its font and text color

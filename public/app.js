@@ -298,7 +298,7 @@ function renderSide() {
       h('div', { class: 'arow' }, h('span', { class: 'alabel', text: 'Music' }), h('span', { class: 'atrack', id: 'atrack' }), h('button', { class: 'btn small', id: 'bMusic', onclick: toggleMusic }, icon('play'), 'Play')),
       h('label', { class: 'arow', id: 'mvolRow' }, h('span', { class: 'alabel', text: 'Music vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.music * 100), oninput: (e) => setMix('music', e.target.value) })),
       h('label', { class: 'arow', id: 'vvolRow' }, h('span', { class: 'alabel', text: 'Video vol' }), h('input', { type: 'range', min: 0, max: 100, value: Math.round(S.mix.video * 100), oninput: (e) => setMix('video', e.target.value) }))));
-  $side.replaceChildren(head, list, $liveWrap); updateAudioUi(); scheduleOutline();
+  $side.replaceChildren(head, list, $liveWrap); updateAudioUi(); scheduleOutline(); refreshLive(); tickTimer(); // the live preview is rebuilt with the sidebar, so redraw it
 }
 
 // drag-reorder helper (HTML5 DnD)
@@ -1916,6 +1916,7 @@ function startAutomation(prevGroupId, groupId) {
     if (!S.cd || S.cd.groupId !== groupId || prevGroupId !== groupId) { // a fresh entry (re)starts it; moving between slides of the same item doesn't
       const t = countdownTarget(g.countdown, Date.now(), S.svc);
       S.cd = t ? { groupId, target: t, style: g.type === 'countdown' ? 'center' : 'corner', label: g.countdown.label || '', zero: g.countdown.zero } : null;
+      if (!t) toast(g.countdown.mode === 'service' ? (S.svc && S.svc.time ? 'Countdown not shown — this service’s start time has already passed.' : 'Countdown not shown — set a start time for this service (Services list → Edit).') : 'Countdown not shown — its time has already passed.');
     }
   } else S.cd = null;
 }

@@ -13,7 +13,7 @@ export const SECTION_KINDS = {
 export const GROUP_TYPES = {
   song:          { label: 'Song',          color: '#0a84ff' },
   sermon:        { label: 'Sermon',        color: '#bf5af2' },
-  looping:       { label: 'Looping',       color: '#5ac8fa' },
+  looping:       { label: 'Slideshow',     color: '#5ac8fa' },
   announcements: { label: 'Announcements', color: '#ff9f0a' },
   welcome:       { label: 'Welcome',       color: '#ff375f' },
   countdown:     { label: 'Countdown',     color: '#30d158' },
