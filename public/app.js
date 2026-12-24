@@ -596,9 +596,12 @@ function songFooter(song) {
   const text = [song.copyright, song.ccli ? 'CCLI Song # ' + song.ccli : ''].filter(Boolean).join('  ·  ');
   return where === 'off' || !text ? null : { text, where };
 }
+/** A short fingerprint of a song's slides, remembered on each copy in a service so we can tell later whether the copy is still untouched. */
+const slidesSig = (slides) => { let x = 5381; for (const ch of slides.map((s) => s.text).join('\u0001')) x = ((x * 33) ^ ch.charCodeAt(0)) >>> 0; return x.toString(36); };
+const songSlides = (song) => sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song));
 function addSongToService(song, index) {
   if (!S.svc) return toast('Open a service first');
-  insertGroup({ id: uid(), type: 'song', title: song.title, songId: song.id, notes: '', slides: sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song)) }, index);
+  { const slides = songSlides(song); insertGroup({ id: uid(), type: 'song', title: song.title, songId: song.id, built: slidesSig(slides), notes: '', slides }, index); }
   toast(`Added “${song.title}”`);
 }
 async function addScriptureToService(refText, abbr, index) {
@@ -728,9 +731,23 @@ async function openService(id, { quiet } = {}) {
     S.saveState = 'offline'; S.dirty = true; retrySave();
   }
   cache.set('open_service', id); setTimeout(prepareService, 300);
+  refreshSongsOnOpen();
   S.undo = []; S.redo = []; S.snap = snapNow();
   S.itemId = S.svc.groups[0] ? S.svc.groups[0].id : null;
   if (S.view === 'item' && !S.itemId) S.view = 'home';
+}
+
+/** Opening a service brings its songs up to date with the library, but only copies nobody edited by hand. */
+function refreshSongsOnOpen() {
+  let n = 0;
+  for (const g of S.svc.groups) {
+    if (g.type !== 'song' || !g.songId || !g.built) continue;
+    const song = S.songs.find((x) => x.id === g.songId); if (!song) continue;
+    const fresh = songSlides(song), sig = slidesSig(fresh);
+    if (sig === g.built || slidesSig(g.slides) !== g.built) continue; // library unchanged, or this copy was edited here
+    g.slides = fresh; g.title = song.title; g.built = sig; n++;
+  }
+  if (n) { touch(); toast(n === 1 ? 'Updated a song from the library' : `Updated ${n} songs from the library`); }
 }
 
 function touch() { // mark edited -> autosave
@@ -1191,14 +1208,14 @@ async function syncServiceSongs(oldSong, newSong) {
   const was = key(sectionsToSlides(oldSong.sections, oldSong.perSlide || 4, oldSong.arrangement, songFooter(oldSong)));
   const linked = S.svc.groups.filter((g) => g.type === 'song' && g.songId === newSong.id);
   if (!linked.length) return;
-  const edited = linked.filter((g) => key(g.slides) !== was);
+  const edited = linked.filter((g) => (g.built ? slidesSig(g.slides) !== g.built : key(g.slides) !== was));
   let rebuildEdited = false;
   if (edited.length) rebuildEdited = await confirmBox(`“${newSong.title}” is in this service with slides you edited by hand. Replace them with the new library version too?`, 'Replace');
   let n = 0;
   for (const g of linked) {
     if (edited.includes(g) && !rebuildEdited) continue;
     const oldIdx = g.slides.findIndex((x) => x.id === S.live.slideId);
-    g.slides = sectionsToSlides(newSong.sections, newSong.perSlide || 4, newSong.arrangement, songFooter(newSong)); g.title = newSong.title;
+    g.slides = songSlides(newSong); g.title = newSong.title; g.built = slidesSig(g.slides);
     if (S.live.groupId === g.id && oldIdx >= 0) { S.live.slideId = g.slides[Math.min(oldIdx, g.slides.length - 1)].id; publish(); }
     n++;
   }
@@ -1210,7 +1227,7 @@ async function refreshFromSong(g) {
   if (!song) return toast('That song is no longer in the library');
   if (!(await confirmBox('Rebuild these slides from the library version? Any edits you made to this item’s slides will be replaced.', 'Rebuild'))) return;
   const oldIdx = g.slides.findIndex((x) => x.id === S.live.slideId);
-  g.slides = sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song)); g.title = song.title;
+  g.slides = songSlides(song); g.title = song.title; g.built = slidesSig(g.slides);
   if (S.live.groupId === g.id) { S.live.slideId = g.slides[Math.min(Math.max(oldIdx, 0), g.slides.length - 1)].id; publish(); }
   touch(); renderMain(); toast('Slides rebuilt from the library');
 }

@@ -52,6 +52,7 @@ function cleanGroups(groups) {
     type: GROUP_TYPES.includes(g && g.type) ? g.type : 'sermon',
     title: str(g && g.title, 200),
     songId: g && g.songId ? Number(g.songId) || null : null,
+    built: str(g && g.built, 20),
     theme: str(g && g.theme, 40),
     size: Math.min(30, Math.max(0, Math.round(Number(g && g.size)) || 0)), // text size for the whole item; 0 = the theme's
     music: cleanMusic(g && g.music),
