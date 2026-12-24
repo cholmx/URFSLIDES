@@ -429,7 +429,7 @@ function renderItem() {
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
       ...(g.slides.length ? [h('button', { class: 'btn small', title: 'Choose the theme and background for every slide in this item', text: 'Style all', onclick: () => slidesSettings(g, g.slides) }), h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
     pruneBar(h('div', { class: 'itembar' },
-    h('div', { class: 'grp' }, g.type !== 'song' && h('button', { class: 'btn small primary', title: 'Add a slide, a Bible verse, pictures, or text', onclick: (e) => popMenu(e.currentTarget, [['Slide', 'Type a new slide', () => editSlide(g, null)], ['Bible verse', 'Look up a passage', () => scriptureDialog(g)], ['Photo / video', 'From your media files', () => addMediaSlides(g)], ['Paste text', 'Turn notes into slides', () => pasteSlides(g)], ['Import file', 'PowerPoint or text file', () => importSlidesDialog(g)]], 'left') }, icon('plus'), 'Add ▾')),
+    h('div', { class: 'grp' }, g.type !== 'song' && h('button', { class: 'btn small primary', title: 'Add a slide, a Bible verse, pictures, or text', onclick: (e) => popMenu(e.currentTarget, [['Slide', 'Type a new slide', () => editSlide(g, null)], ['Bible verse', 'Look up a passage', () => scriptureDialog(g)], ['Photo / video', 'From your media files', () => addMediaSlides(g)], ['Paste text', 'Turn notes into slides', () => pasteSlides(g)], ['PDF', 'Each page becomes a slide', () => importPdfDialog(g)], ['Folder of pictures', 'Every picture becomes a slide', () => importPicturesDialog(g)], ['PowerPoint / Google Slides', 'Bring in a deck', () => importSlidesDialog(g)]], 'left') }, icon('plus'), 'Add ▾')),
     h('div', { class: 'grp' }, h('button', { class: 'btn small' + (g.music ? ' on' : ''), title: 'Background music that plays while this item is on screen', onclick: () => musicDialog(g) }, icon('music'), g.music ? 'Music: ' + (g.music.name || 'on') : 'Music'), g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
     selectionBar(g),
     emptyPrompt,
@@ -1874,6 +1874,65 @@ async function addMediaSlides(g) {
   if (!picked.length) return;
   for (const m of picked) g.slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: mBase(m), fit: 'contain', loop: false, mute: false } });
   touch(); renderCenter(); renderSide();
+}
+
+
+// ---- bring in a PDF or a folder of pictures: each page / picture becomes a full-screen picture slide ----
+const natural = (x, y) => String(x).localeCompare(String(y), undefined, { numeric: true, sensitivity: 'base' });
+function addPictureSlides(g, rows) {
+  if (!rows.length) return;
+  for (const m of rows) g.slides.push({ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: 'image', name: mBase(m).replace(/\.[^.]+$/, ''), fit: 'contain', loop: false, mute: false } });
+  touch(); renderCenter(); renderSide(); toast(`${rows.length} slide${rows.length === 1 ? '' : 's'} added — every picture is also in Media files › ${mFolder(rows[0]) || 'your library'}`);
+}
+async function importPicturesDialog(g) {
+  const status = h('div', { class: 'sub', text: 'Pick a folder from your computer, or select many pictures at once. They are added in name order (1, 2, 10…) and kept in a folder in Media files.' });
+  const prog = h('progress', { max: 1, value: 0, style: 'width:100%;display:none' });
+  const go = async (files) => {
+    files = [...files].filter((f) => /\.(png|jpe?g|gif|webp)$/i.test(f.name) || /^image\/(png|jpeg|gif|webp)$/.test(f.type)).sort((x, y) => natural(x.webkitRelativePath || x.name, y.webkitRelativePath || y.name));
+    if (!files.length) { status.textContent = 'No pictures found there (PNG, JPG, GIF or WebP).'; return; }
+    if (files.length > 200) { status.textContent = `That folder has ${files.length} pictures — up to 200 at a time, please.`; return; }
+    const top = files[0].webkitRelativePath ? files[0].webkitRelativePath.split('/')[0] : ''; const folder = cleanFolder(top) || 'Imported pictures';
+    prog.style.display = ''; box.querySelectorAll('button,input').forEach((e) => { e.disabled = true; });
+    const rows = []; let n = 0;
+    for (const f of files) { status.textContent = `Adding picture ${++n} of ${files.length}…`; prog.value = n / files.length; const [m] = await uploadIntoFolder([f], null, folder); if (m) rows.push(m); }
+    box.closest('dialog').close(); addPictureSlides(g, rows);
+  };
+  const folderIn = h('input', { type: 'file', class: 'hidden', multiple: true, webkitdirectory: true, onchange: () => go(folderIn.files) });
+  const filesIn = h('input', { type: 'file', class: 'hidden', multiple: true, accept: 'image/*', onchange: () => go(filesIn.files) });
+  const box = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)' }, status,
+    h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn primary', onclick: () => folderIn.click() }, icon('upload'), 'Choose a folder…'), h('button', { class: 'btn', onclick: () => filesIn.click() }, 'Choose pictures…'), folderIn, filesIn), prog);
+  await modal('Folder of pictures', box, [{ label: 'Cancel', value: null }]);
+}
+async function importPdfDialog(g) {
+  const status = h('div', { class: 'sub', text: 'Each page becomes a full-screen picture slide. The pages are also kept in a folder in Media files.' });
+  const prog = h('progress', { max: 1, value: 0, style: 'width:100%;display:none' });
+  const go = async (f) => {
+    if (!f) return;
+    if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { status.textContent = 'That is not a PDF file.'; return; }
+    box.querySelectorAll('button,input').forEach((e) => { e.disabled = true; }); prog.style.display = '';
+    try {
+      status.textContent = 'Opening the PDF…';
+      const pdfjs = await import('/vendor/pdfjs/pdf.min.mjs'); pdfjs.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.mjs';
+      const doc = await pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+      const total = Math.min(doc.numPages, 150); const base = f.name.replace(/\.pdf$/i, ''); const folder = cleanFolder(base) || 'PDF'; const rows = [];
+      for (let i = 1; i <= total; i++) {
+        status.textContent = `Preparing page ${i} of ${total}…`; prog.value = (i - 0.5) / total;
+        const page = await doc.getPage(i); const vp0 = page.getViewport({ scale: 1 }); const vp = page.getViewport({ scale: Math.min(3, 1920 / vp0.width) });
+        const canvas = document.createElement('canvas'); canvas.width = Math.round(vp.width); canvas.height = Math.round(vp.height);
+        const ctx = canvas.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+        const blob = await new Promise((res) => canvas.toBlob(res, 'image/jpeg', 0.9));
+        const file = new File([blob], `${base} – page ${String(i).padStart(2, '0')}.jpg`, { type: 'image/jpeg' });
+        const [m] = await uploadIntoFolder([file], null, folder); if (m) rows.push(m); prog.value = i / total; page.cleanup();
+      }
+      await doc.destroy(); box.closest('dialog').close(); addPictureSlides(g, rows);
+      if (doc.numPages > total) toast(`Only the first ${total} pages were added.`);
+    } catch (e) { status.textContent = 'Could not read that PDF' + (e && e.message ? ' (' + e.message + ')' : '') + '. If it is password-protected, remove the password first.'; box.querySelectorAll('button,input').forEach((x) => { x.disabled = false; }); prog.style.display = 'none'; }
+  };
+  const inp = h('input', { type: 'file', class: 'hidden', accept: '.pdf,application/pdf', onchange: () => go(inp.files[0]) });
+  const box = h('div', { style: 'display:flex;flex-direction:column;gap:12px;min-width:min(520px,86vw)', ondragover: (e) => e.preventDefault(), ondrop: (e) => { e.preventDefault(); go(e.dataTransfer.files[0]); } }, status,
+    h('div', { class: 'row', style: 'gap:8px' }, h('button', { class: 'btn primary', onclick: () => inp.click() }, icon('upload'), 'Choose a PDF…'), inp), prog);
+  await modal('Import a PDF', box, [{ label: 'Cancel', value: null }]);
 }
 
 // ---- scripture ----
