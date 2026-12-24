@@ -60,7 +60,7 @@ async function loadCfg() {
 }
 // Where the text sits on a stream/overflow output (top / middle / bottom band) so video shows through.
 function placeBox(layer, box) {
-  if (cfg.kind !== 'stream') { layer.style.alignItems = ''; return; }
+  if (cfg.kind !== 'stream' || box.dataset.rect) { layer.style.alignItems = ''; return; }
   const H = frame.clientHeight;
   layer.style.alignItems = { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[cfg.pos];
   Object.assign(box.style, { width: cfg.width + '%', height: cfg.band + '%', justifyContent: { top: 'flex-start', middle: 'center', bottom: 'flex-end' }[cfg.pos],
@@ -69,7 +69,7 @@ function placeBox(layer, box) {
 /** On a stream output with a text bar: shrink the box to the words and paint the bar (colour + opacity) behind them. */
 function hug(box) {
   const txt = box.querySelector('.txt'), ref = box.querySelector('.ref');
-  if (cfg.kind !== 'stream' || !cfg.bgOpacity) { box.style.background = ''; box.style.boxShadow = ''; box.style.borderRadius = ''; return; }
+  if (cfg.kind !== 'stream' || !cfg.bgOpacity || box.dataset.rect) { box.style.background = ''; box.style.boxShadow = ''; box.style.borderRadius = ''; return; }
   const has = txt && txt.textContent.trim();
   if (!has) { box.style.background = 'none'; box.style.boxShadow = 'none'; return; }
   const H = frame.clientHeight, pad = H * cfg.bgPad / 100;
@@ -188,6 +188,7 @@ async function render(p) {
   if (p.mix) { mix = { music: p.mix.music ?? 1, video: p.mix.video ?? 1 }; front >= 0 && layers[front].querySelectorAll('video').forEach((v) => { v.volume = Math.min(1, mix.video); }); }
   if (cfg.audio) applyMusic(p.music, p.musicFadeOut); else mix = { music: 0, video: 0 };
   const t = { ...THEME_BASE, ...(p.theme || {}) }; cdTheme = t;
+  if (cfg.kind === 'stream') { if (cfg.font) t.font = cfg.font; if (cfg.color) t.color = cfg.color; } // the stream overlay can have its own font and colour
   const next = layers[1 - front], cur = layers[front];
   next.classList.remove('on', 'top'); clearMedia(next);
   const box = next.querySelector('.box'), txt = next.querySelector('.txt');

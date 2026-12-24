@@ -32,6 +32,13 @@ function cleanLoop(l) {
   const sec = Number(l.seconds);
   return { on: l.on !== false, seconds: Number.isFinite(sec) ? Math.min(120, Math.max(2, Math.round(sec))) : 8 };
 }
+/** A text box position: { x, y, w, h } in percent of the screen, or null. */
+function cleanBox(b) {
+  if (!b || typeof b !== 'object') return null;
+  const n = (v, lo, hi) => Math.min(hi, Math.max(lo, Math.round(Number(v) * 10) / 10));
+  const x = [b.x, b.y, b.w, b.h].map(Number); if (x.some((v) => !Number.isFinite(v))) return null;
+  const w = n(b.w, 8, 100), h = n(b.h, 8, 100); return { x: Math.min(n(b.x, 0, 100), 100 - w), y: Math.min(n(b.y, 0, 100), 100 - h), w, h };
+}
 function cleanCountdown(c) {
   if (!c || typeof c !== 'object') return null;
   const n = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d; };
@@ -64,6 +71,7 @@ function cleanGroups(groups) {
       id: str(s && s.id, 40), text: str(s && s.text, 4000),
       kind: str(s && s.kind, 20), label: str(s && s.label, 60), ref: str(s && s.ref, 240), cue: str(s && s.cue, 120),
       media: cleanSlideMedia(s && s.media),
+      box: cleanBox(s && s.box), // where the words sit on this slide (percent of the screen); null = the theme's
       theme: str(s && s.theme, 40), // a theme for this slide only; '' = the item's
       look: cleanLook(s && s.look), // this slide's own look (font, colour, background…) laid over its theme
       size: Math.min(30, Math.max(0, Math.round(Number(s && s.size)) || 0)), // text size for this slide only (percent of screen height); 0 = the theme's

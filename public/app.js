@@ -1,7 +1,7 @@
 import { qrSvg } from '/qr.mjs';
 import { parsePptx } from '/pptx.mjs';
 import { parseSongText } from '/songimport.mjs';
-import { dimOf, textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { validRect, dimOf, textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? await (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -137,7 +137,8 @@ function resolveTheme(g, s) {
   const t = own || (g && themeById(g.theme)) || (S.svc && themeById(S.svc.theme)) || themeById(S.church.defaultTheme) || DEFAULT_THEME;
   const base = textOnly(g && g.size && !own ? { ...t, size: g.size } : t); // themes are text only; the background comes from the slide's own look
   const withGroup = g && g.look && Object.keys(g.look).length ? { ...base, ...g.look } : base; // an item's background goes under each slide's own look
-  return s && s.look && Object.keys(s.look).length ? { ...withGroup, ...s.look } : withGroup; // an item's own text size beats its theme's (a slide's own beats both)
+  const out = s && s.look && Object.keys(s.look).length ? { ...withGroup, ...s.look } : withGroup;
+  return s && validRect(s.box) ? { ...out, rect: s.box } : out; // an item's own text size beats its theme's (a slide's own beats both)
 }
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s.endsWith('Z') ? '' : 'Z')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
 
@@ -1035,7 +1036,8 @@ async function editSlide(g, s) {
     const fit = () => { const kv = kind.value, rv = ref.value.trim(); refEl.textContent = rv ? (kv === 'quote' ? '— ' + rv : rv) : ''; refEl.style.display = refEl.textContent ? '' : 'none'; if (refEl.textContent) refEl.style.fontSize = Math.max(4, box.clientHeight * 0.075) + 'px'; const reserve = refEl.textContent ? Math.ceil(refEl.offsetHeight + parseFloat(getComputedStyle(refEl).marginTop || 0)) : 0; fitText(box, txt, { reserve }); };
     ref.addEventListener('input', fit);
     const getText = () => (txt.querySelector('div,br') ? txt.innerText : txt.textContent);
-    const redraw = () => { const t = eff(); applyTheme(prev, box, txt, t, { video: true }); txt.dataset.size = String(sz || t.size || 0); fit(); sync(); };
+    let rect = validRect(slide.box) ? { ...slide.box } : null;
+    const redraw = () => { const t = eff(); if (rect) t.rect = rect; applyTheme(prev, box, txt, t, { video: true }); txt.dataset.size = String(sz || t.size || 0); fit(); sync(); };
     txt.addEventListener('input', () => fit());
     txt.addEventListener('paste', (e) => { e.preventDefault(); document.execCommand('insertText', false, (e.clipboardData || window.clipboardData).getData('text/plain')); });
     // toolbar
@@ -1066,15 +1068,37 @@ async function editSlide(g, s) {
     themeSel.addEventListener('change', () => { color.value = eff().color; dim.value = dimOf(eff()); redraw(); });
     const cue = h('input', { type: 'text', maxlength: 120, placeholder: 'e.g. Pastor comes up · last time through', value: slide.cue || '' });
     const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, reset);
+    // move / resize the text box on this slide (percent of the screen); without it the theme decides
+    const rectEl = h('div', { class: 'rectov', style: 'display:none' }, ...['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'].map((m) => h('i', { class: 'hd hd-' + m, dataset: { m } })));
+    prev.append(rectEl);
+    const clampN = (v, lo, hi) => Math.min(hi, Math.max(lo, v)), r1 = (v) => Math.round(v * 10) / 10;
+    const placeRect = () => { if (!rect) return; Object.assign(rectEl.style, { left: rect.x + '%', top: rect.y + '%', width: rect.w + '%', height: rect.h + '%' }); };
+    const moveBtn = h('button', { type: 'button', class: 'btn small', title: 'Drag the words to a new place on the slide, or pull the corners to resize them', onclick: () => {
+      if (rectEl.style.display === 'none') {
+        if (!rect) { const pr = prev.getBoundingClientRect(), br = box.getBoundingClientRect(); rect = { x: r1((br.left - pr.left) / pr.width * 100), y: r1((br.top - pr.top) / pr.height * 100), w: r1(br.width / pr.width * 100), h: r1(br.height / pr.height * 100) }; redraw(); }
+        rectEl.style.display = ''; placeRect(); moveBtn.textContent = 'Done moving'; moveBtn.classList.add('primary');
+      } else { rectEl.style.display = 'none'; moveBtn.textContent = '↔ Move text'; moveBtn.classList.remove('primary'); }
+    } }, '↔ Move text');
+    const posReset = h('button', { type: 'button', class: 'btn small', title: 'Put the words back where the theme puts them', onclick: () => { rect = null; rectEl.style.display = 'none'; moveBtn.textContent = '↔ Move text'; moveBtn.classList.remove('primary'); redraw(); } }, 'Reset position');
+    rectEl.addEventListener('pointerdown', (e) => {
+      e.preventDefault(); const mode = e.target.dataset && e.target.dataset.m ? e.target.dataset.m : 'move'; const pr = prev.getBoundingClientRect();
+      const pos = (ev) => ({ x: (ev.clientX - pr.left) / pr.width * 100, y: (ev.clientY - pr.top) / pr.height * 100 }); const s0 = pos(e), r0 = { ...rect };
+      const mv = (ev) => { const p = pos(ev), dx = p.x - s0.x, dy = p.y - s0.y; let { x, y, w, h: hh } = r0;
+        if (mode === 'move') { x = clampN(x + dx, 0, 100 - w); y = clampN(y + dy, 0, 100 - hh); }
+        else { if (mode.includes('e')) w = clampN(w + dx, 8, 100 - x); if (mode.includes('s')) hh = clampN(hh + dy, 8, 100 - y); if (mode.includes('w')) { const nx = clampN(x + dx, 0, x + w - 8); w += x - nx; x = nx; } if (mode.includes('n')) { const ny = clampN(y + dy, 0, y + hh - 8); hh += y - ny; y = ny; } }
+        rect = { x: r1(x), y: r1(y), w: r1(w), h: r1(hh) }; placeRect(); redraw(); };
+      const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); };
+      addEventListener('pointermove', mv); addEventListener('pointerup', up);
+    });
     body = h('div', { class: 'sled' },
-      h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use “More options” to change how it looks — only this slide changes.' })),
+      h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use “More options” to change how it looks — only this slide changes.' }), h('div', { class: 'row', style: 'gap:8px;margin-top:6px' }, moveBtn, posReset)),
       h('label', { class: 'f' }, 'Theme for this slide', themeSel),
       (() => { bar.style.display = 'none'; bgRow.style.display = 'none'; const t = h('button', { type: 'button', class: 'btn small', text: 'More options ▾', onclick: () => { const on = bar.style.display === 'none'; bar.style.display = on ? '' : 'none'; bgRow.style.display = on ? '' : 'none'; t.textContent = on ? 'Fewer options ▴' : 'More options ▾'; } }); return h('div', { class: 'row' }, t); })(), bar, bgRow,
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label (operator only)', label)),
       refRow, h('label', { class: 'f' }, 'Cue for the stage screen (band and speaker only)', cue));
     showSz(); syncRef();
     requestAnimationFrame(() => { redraw(); requestAnimationFrame(() => { redraw(); txt.focus(); }); });
-    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { cue: cue.value.trim(), kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type !== 'song' && kind.value === '' ? '' : ref.value.trim(), size: sz, look: { ...look } }); };
+    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { cue: cue.value.trim(), kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type !== 'song' && kind.value === '' ? '' : ref.value.trim(), size: sz, look: { ...look } }); if (rect && validRect(rect)) slide.box = rect; else delete slide.box; };
   }
   if (['looping', 'announcements'].includes(g.type)) {
     const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
@@ -1681,6 +1705,9 @@ async function showOutputs(startId) {
       stream && h('label', { class: 'chk' }, clear, ' Transparent background (text only — pictures and video stay solid)'),
       c.kind !== 'stage' && h('label', { class: 'chk' }, audio, ' Plays sound (music and video) from this output'),
       c.kind === 'stage' && h('div', { class: 'sub', text: 'Shows the current slide text, the next slide and a clock. Pictures and video appear as a label.' }),
+      stream && h('div', { class: 'bgbar' }, h('b', { text: 'Text style for this overlay' }),
+        h('label', { class: 'f' }, 'Font', h('select', { onchange: (e) => save({ font: e.target.value }) }, h('option', { value: '', text: 'Same as the slide', selected: !c.font }), ...Object.entries(FONTS).map(([k, v]) => h('option', { value: k, text: v.label, selected: c.font === k })), ...S.fonts.map((f) => h('option', { value: 'gf:' + f.family, text: f.family, selected: c.font === 'gf:' + f.family })))),
+        h('div', { class: 'row', style: 'gap:12px;align-items:center' }, h('label', { class: 'chk' }, h('input', { type: 'checkbox', checked: !c.color, onchange: (e) => save({ color: e.target.checked ? '' : (c.color || '#ffffff') }) }), ' Colour: same as the slide'), c.color ? h('input', { type: 'color', style: 'width:64px', value: c.color, onchange: (e) => save({ color: e.target.value }) }) : null)),
       stream && h('div', { class: 'bgbar' }, h('b', { text: 'Bar behind the words' }),
         h('label', { class: 'f' }, h('span', { class: 'row' }, 'Opacity', h('span', { class: 'sub', id: 'bgOpv', text: c.bgOpacity ? c.bgOpacity + '%' : 'Off' })), h('input', { type: 'range', min: 0, max: 100, value: c.bgOpacity, oninput: (e) => { document.getElementById('bgOpv').textContent = Number(e.target.value) ? e.target.value + '%' : 'Off'; const b = document.querySelector('.opv-band'); if (b) b.style.background = barCss(c.bg, Number(e.target.value)); }, onchange: (e) => save({ bgOpacity: Number(e.target.value) }) })),
         h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Colour', h('input', { type: 'color', value: c.bg, onchange: (e) => save({ bg: e.target.value }) })), slider('Space around words', 'bgPad', 0, 8))),

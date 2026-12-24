@@ -244,6 +244,8 @@ export function backdrop(layer, t) {
   w.append(v, d); layer.prepend(w); v.play().catch(() => {});
 }
 
+/** A text box position { x, y, w, h } in percent of the screen, or null when it is not a usable one. */
+export const validRect = (r) => !!r && [r.x, r.y, r.w, r.h].every((v) => Number.isFinite(Number(v))) && r.w >= 8 && r.h >= 8;
 export function applyTheme(layer, box, txt, t, { background = true, video = false } = {}) {
   const c = themeCss(t);
   if (background) layer.style.background = c.background;
@@ -251,6 +253,8 @@ export function applyTheme(layer, box, txt, t, { background = true, video = fals
   box.style.position = 'relative'; box.style.zIndex = '1';
   layer.style.color = c.color;
   Object.assign(box.style, { width: c.boxWidth, height: c.boxHeight, display: 'flex', flexDirection: 'column', justifyContent: c.alignItems, alignItems: 'stretch' });
+  if (t && validRect(t.rect)) { Object.assign(box.style, { position: 'absolute', left: t.rect.x + '%', top: t.rect.y + '%', width: t.rect.w + '%', height: t.rect.h + '%', margin: '0' }); box.dataset.rect = '1'; }
+  else { Object.assign(box.style, { left: '', top: '', marginTop: '', marginBottom: '' }); delete box.dataset.rect; }
   Object.assign(txt.style, { fontFamily: c.fontFamily, fontWeight: c.fontWeight, fontStyle: c.fontStyle, textTransform: c.textTransform, textAlign: c.textAlign, textShadow: c.textShadow, width: '100%' });
   txt.dataset.size = txt.dataset.base = t && t.size ? String(t.size) : '0';
   const ref = box.querySelector('.ref');

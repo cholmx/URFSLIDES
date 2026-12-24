@@ -6,7 +6,7 @@ const POS = ['top', 'middle', 'bottom'];
 const num = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : d; };
 const pick = (v, list, d) => (list.includes(v) ? v : d);
 
-const DEFAULTS = { kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, bg: '#000000', bgOpacity: 0, bgPad: 2 };
+const DEFAULTS = { kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, bg: '#000000', bgOpacity: 0, bgPad: 2, font: '', color: '' };
 
 function cleanConfig(c, prev = {}) {
   c = { ...DEFAULTS, ...prev, ...(c && typeof c === 'object' ? c : {}) };
@@ -22,6 +22,8 @@ function cleanConfig(c, prev = {}) {
     bg: typeof c.bg === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.bg) ? c.bg.toLowerCase() : '#000000', // colour of the bar behind the words (stream output)
     bgOpacity: kind === 'stream' ? num(c.bgOpacity, 0, 100, 0) : 0, // 0 = no bar
     bgPad: num(c.bgPad, 0, 8, 2), // space between the words and the edge of the bar, % of the screen height
+    font: kind === 'stream' && (['system', 'serif', 'bold', 'light'].includes(c.font) || /^gf:[A-Za-z0-9][A-Za-z0-9 ]{1,58}[A-Za-z0-9]$/.test(c.font || '')) ? c.font : '', // the overlay's own font ('' = whatever the slide uses)
+    color: kind === 'stream' && typeof c.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(c.color) ? c.color.toLowerCase() : '', // the overlay's own text colour ('' = the slide's)
     fade: 350, // one quick cross-fade between slides, everywhere (not a setting)
     mirrorOf: Number.isInteger(Number(c.mirrorOf)) && Number(c.mirrorOf) > 0 ? Number(c.mirrorOf) : 0, // follows another output's layout (a backup screen)
     audio: c.audio === undefined ? kind === 'main' : !!c.audio, // stream/stage stay silent unless asked
