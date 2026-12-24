@@ -576,6 +576,7 @@ async function songDialog(song) {
       const saved = song ? await api('/songs/' + song.id, { method: 'PUT', body: payload }) : await api('/songs', { method: 'POST', body: payload });
       S.songs = song ? S.songs.map((x) => (x.id === saved.id ? saved : x)) : [...S.songs, saved];
       S.songs.sort((a, b) => a.title.localeCompare(b.title)); cache.set('songs', S.songs);
+      if (song) await syncServiceSongs(song, saved);
       return saved;
     } catch (e) { err.textContent = e.offline ? 'You are offline — songs can be edited once you reconnect.' : e.message; return false; }
   } }];
@@ -1183,6 +1184,27 @@ async function themeEditor(base) {
 const redrawAll = () => { renderSide(); renderCenter(); refreshLive(); };
 
 // ---------- song refresh + paste-and-go ----------
+/** After a library song is edited, bring the copies in the open service up to date. Copies nobody touched update silently; hand-edited ones are only replaced if the operator agrees. */
+async function syncServiceSongs(oldSong, newSong) {
+  if (!S.svc) return;
+  const key = (slides) => slides.map((s) => s.text).join('\u0001');
+  const was = key(sectionsToSlides(oldSong.sections, oldSong.perSlide || 4, oldSong.arrangement, songFooter(oldSong)));
+  const linked = S.svc.groups.filter((g) => g.type === 'song' && g.songId === newSong.id);
+  if (!linked.length) return;
+  const edited = linked.filter((g) => key(g.slides) !== was);
+  let rebuildEdited = false;
+  if (edited.length) rebuildEdited = await confirmBox(`“${newSong.title}” is in this service with slides you edited by hand. Replace them with the new library version too?`, 'Replace');
+  let n = 0;
+  for (const g of linked) {
+    if (edited.includes(g) && !rebuildEdited) continue;
+    const oldIdx = g.slides.findIndex((x) => x.id === S.live.slideId);
+    g.slides = sectionsToSlides(newSong.sections, newSong.perSlide || 4, newSong.arrangement, songFooter(newSong)); g.title = newSong.title;
+    if (S.live.groupId === g.id && oldIdx >= 0) { S.live.slideId = g.slides[Math.min(oldIdx, g.slides.length - 1)].id; publish(); }
+    n++;
+  }
+  if (n) { touch(); renderSide(); renderCenter(); refreshLive(); toast('Updated in this service'); }
+}
+
 async function refreshFromSong(g) {
   const song = S.songs.find((x) => x.id === g.songId);
   if (!song) return toast('That song is no longer in the library');
