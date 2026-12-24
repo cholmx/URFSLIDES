@@ -1471,6 +1471,7 @@ function refreshLive() {
   badge.textContent = S.frozen ? '❄ FROZEN' : S.live.mode === 'blank' ? 'BLANK' : S.live.mode === 'clear' ? 'CLEAR' : S.live.mode === 'logo' ? 'LOGO' : cur ? 'LIVE' : '';
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
   if (!m) fitSlide(box, txt, shown, { min: 6, max: 60 });
+  const fkey = S.live.mode + '|' + S.live.slideId; if (scr.dataset.fk !== undefined && scr.dataset.fk !== fkey) { scr.classList.remove('fadein'); void scr.offsetWidth; scr.classList.add('fadein'); } scr.dataset.fk = fkey; // same quick fade as the projector
   document.getElementById('bBlank').classList.toggle('active', S.live.mode === 'blank');
   document.getElementById('bClear').classList.toggle('active', S.live.mode === 'clear');
   document.getElementById('bLogo').classList.toggle('active', S.live.mode === 'logo');

@@ -462,3 +462,6 @@ table.list td:nth-child(1),table.list td:nth-child(2){white-space:nowrap}
 @media (max-width:900px){.acctname{width:1.15ch;overflow:hidden;display:inline-block;vertical-align:bottom;white-space:nowrap}.topbar .seg .tab{padding:6px 4px;font-size:12px}.topbar{gap:3px;padding:0 6px}.topbar .btn.small{padding-left:9px;padding-right:9px}}
 
 .liveboxwrap.idle{display:none}
+
+@keyframes wpfade{from{opacity:0}to{opacity:1}}
+.screen.fadein .box,.screen.fadein .pmedia{animation:wpfade .35s ease}

@@ -34,8 +34,8 @@ async function ensureFont(font) {
 syncFonts();
 
 // ---------- this output's settings (kind, ratio, transparency, text position) ----------
-const FADE = 250; // one quick fade between slides, on every screen
-const DEF = { fade: 250, kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, audio: true, bg: '#000000', bgOpacity: 0, bgPad: 2 };
+const FADE = 350; // one quick fade between slides, on every screen
+const DEF = { fade: 350, kind: 'main', ratio: '16:9', transparent: false, pos: 'bottom', band: 34, inset: 6, width: 88, audio: true, bg: '#000000', bgOpacity: 0, bgPad: 2 };
 let cfg = { ...DEF };
 try { cfg = { ...DEF, ...JSON.parse(localStorage.getItem('wp_out_cfg_' + token) || '{}') }; } catch { /* ignore */ }
 const frame = document.getElementById('frame'), mon = document.getElementById('mon');
@@ -189,7 +189,7 @@ async function render(p) {
   if (cfg.audio) applyMusic(p.music, p.musicFadeOut); else mix = { music: 0, video: 0 };
   const t = { ...THEME_BASE, ...(p.theme || {}) }; cdTheme = t;
   const next = layers[1 - front], cur = layers[front];
-  clearMedia(next);
+  next.classList.remove('on', 'top'); clearMedia(next);
   const box = next.querySelector('.box'), txt = next.querySelector('.txt');
   box.style.display = '';
   const slide = p.mode === 'slide' ? p.slide : null; const cleared = p.mode === 'clear' && !!p.slide && !p.slide.media; // Clear: no text, same background
@@ -207,9 +207,9 @@ async function render(p) {
     requestAnimationFrame(() => fitHug(box, txt, shown));
     fitHug(box, txt, shown);
   }
-  next.classList.add('on'); cur.classList.remove('on'); front = 1 - front;
+  cur.classList.remove('top'); next.classList.add('on', 'top'); front = 1 - front; // the new slide fades in over the old one, which stays until it is covered
   duckTarget = video && !video.muted && !slide.media.mute ? 0.2 : 1; // music dips while a video with sound plays
-  setTimeout(() => { if (layers[1 - front] === cur) { clearMedia(cur); backdrop(cur, null); } }, FADE + 150);
+  setTimeout(() => { if (layers[1 - front] === cur) { cur.classList.remove('on'); clearMedia(cur); backdrop(cur, null); } }, FADE + 60);
   try { localStorage.setItem('wp_out_last', JSON.stringify(p)); } catch { /* ignore */ }
 }
 

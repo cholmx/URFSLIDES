@@ -25,7 +25,7 @@ test('config validation clamps values and only streams can be transparent', () =
   const c = cleanConfig({ kind: 'main', transparent: true, band: 999, inset: -5, width: 'x', pos: 'weird', ratio: '21:9' });
   assert.equal(c.transparent, false); assert.equal(c.band, 100); assert.equal(c.inset, 0); assert.equal(c.width, 88); assert.equal(c.pos, 'bottom'); assert.equal(c.ratio, '16:9');
   const s = cleanConfig({ kind: 'stream', transparent: true, pos: 'top', ratio: '4:3' });
-  assert.equal(s.fade, 250); assert.equal(cleanConfig({ fade: 500 }).fade, 250); assert.equal(cleanConfig({ fade: 9999 }).fade, 250); assert.equal(s.transparent, true); assert.equal(s.pos, 'top'); assert.equal(s.ratio, '4:3'); assert.equal(s.audio, false);
+  assert.equal(s.fade, 350); assert.equal(cleanConfig({ fade: 500 }).fade, 350); assert.equal(cleanConfig({ fade: 9999 }).fade, 350); assert.equal(s.transparent, true); assert.equal(s.pos, 'top'); assert.equal(s.ratio, '4:3'); assert.equal(s.audio, false);
 });
 
 test('outputs: create, update, public config by token, regenerate, delete', async () => {
