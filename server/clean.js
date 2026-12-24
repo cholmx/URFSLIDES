@@ -62,7 +62,7 @@ function cleanGroups(groups) {
     notes: str(g && g.notes, 2000),
     slides: Array.isArray(g && g.slides) ? g.slides.slice(0, 500).map((s) => ({
       id: str(s && s.id, 40), text: str(s && s.text, 4000),
-      kind: str(s && s.kind, 20), label: str(s && s.label, 60), ref: str(s && s.ref, 240),
+      kind: str(s && s.kind, 20), label: str(s && s.label, 60), ref: str(s && s.ref, 240), cue: str(s && s.cue, 120),
       media: cleanSlideMedia(s && s.media),
       theme: str(s && s.theme, 40), // a theme for this slide only; '' = the item's
       look: cleanLook(s && s.look), // this slide's own look (font, colour, background…) laid over its theme

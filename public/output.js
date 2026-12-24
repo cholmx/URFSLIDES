@@ -105,6 +105,7 @@ function tickCd() {
 setInterval(tickCd, 250);
 function renderStage(p) {
   document.getElementById('mlabel').textContent = (p.slide && p.slide.label) || '';
+  const mc = document.getElementById('mcue'); if (mc) mc.textContent = (p.slide && p.slide.cue) ? '  ▸ ' + p.slide.cue : '';
   const nowT = p.mode !== 'slide' ? (p.mode === 'logo' ? 'LOGO' : p.mode === 'clear' ? 'CLEAR' : 'BLANK') : p.slide ? (p.slide.text || (p.slide.media ? '[' + (p.slide.media.type === 'video' ? 'Video' : 'Image') + ': ' + (p.slide.media.name || '') + ']' : '')) : '';
   const set = (id, text, vh) => { const el = document.getElementById(id); el.textContent = text; const box = el.parentElement; let f = vh; el.style.fontSize = f + 'vmin'; while (f > 2.4 && el.scrollHeight > box.clientHeight - 20) { f -= 0.4; el.style.fontSize = f + 'vmin'; } };
   set('mnow', nowT, 9); set('mnext', (p.next && p.next.text) || '— end —', 5);

@@ -210,6 +210,21 @@ function renderAuth(mode) {
 }
 
 // ---------- main render ----------
+/** Small pop-up menu under a button; closes on any outside click. */
+function popMenu(anchor, entries) {
+  document.querySelectorAll('.popmenu').forEach((m) => m.remove());
+  const r = anchor.getBoundingClientRect();
+  const m = h('div', { class: 'popmenu', style: `top:${r.bottom + 6}px;right:${Math.max(8, innerWidth - r.right)}px` },
+    ...entries.map(([label, sub, fn]) => h('button', { class: 'pm', onclick: () => { m.remove(); fn(); } }, h('b', { text: label }), h('span', { class: 'sub', text: sub }))));
+  document.body.append(m);
+  setTimeout(() => document.addEventListener('click', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
+}
+const toolsMenu = (anchor) => popMenu(anchor, [
+  ['Phone remote', 'Control the slides from a phone', showRemote],
+  ['Pre-service checklist', 'Check everything is ready; backups', showChecklist],
+  ['Song usage report', 'Which songs were used, for CCLI', showSongReport],
+]);
+
 let $side, $main, $foot, $status, $liveWrap;
 function renderMain() {
   const tab = (id, label) => h('button', { class: 'tab' + ((S.view === id) || (id === 'home' && S.view === 'item') ? ' on' : ''), text: label, onclick: () => { S.view = id; renderMain(); } });
@@ -220,8 +235,7 @@ function renderMain() {
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
       h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, Bible verses and media you can add to your service', onclick: toggleLib }, icon('plus'), 'Library'),
-      h('button', { class: 'btn small', title: 'Remote — control the slides from a phone', onclick: showRemote }, icon('phone'), h('span', { class: 'lb', text: 'Remote' })),
-      h('button', { class: 'btn small', title: 'Checklist — check everything is ready before service', onclick: showChecklist }, icon('check'), h('span', { class: 'lb', text: 'Checklist' })),
+      h('button', { class: 'btn small', title: 'Phone remote, pre-service checklist, song usage report', onclick: (e) => toolsMenu(e.currentTarget), text: 'Tools ▾' }),
       h('button', { class: 'searchpill', title: 'Find any slide, song or passage (/ or Ctrl+K)', onclick: openSearch }, icon('search'), h('span', { text: 'Find…' }), h('kbd', { text: '/' })),
       h('button', { class: 'btn small', onclick: showDisplays }, icon('display'), 'Displays'),
       h('button', { class: 'btn small', title: 'Account and settings (appearance, team, shortcuts)', text: S.user.name + ' ▾', onclick: showAccount })),
@@ -235,12 +249,13 @@ function updateStatus() {
   const p = document.getElementById('wspill'); if (!p) return;
   const dot = p.firstChild, txt = p.lastChild;
   const ok = S.online && S.wsOpen;
-  dot.className = 'dot ' + (ok ? 'ok' : S.online ? 'warn' : 'bad'); p.classList.toggle('problem', !ok); p.title = ok ? 'Connected: your changes sync live to the other screens and phones' : S.online ? 'Reconnecting… your changes are safe on this computer' : 'Offline: everything keeps working and your changes are saved on this computer. They sync when the internet returns.';
-  txt.textContent = ok ? 'Connected' : S.online ? 'Reconnecting…' : 'Offline – saving on this computer';
+  dot.className = 'dot ' + (ok ? 'ok' : S.online ? 'warn' : 'bad'); p.classList.toggle('problem', !ok); p.title = ok ? 'Live sync on: your changes reach the projector, stage screen and phones instantly' : S.online ? 'Reconnecting… your changes are safe on this computer' : 'Offline: everything keeps working and your changes are saved on this computer. They sync when the internet returns.';
+  txt.textContent = ok ? 'Live sync on' : S.online ? 'Reconnecting…' : 'Offline – saving on this computer';
   if ($status) $status.textContent = saveLabel();
   const fp = document.getElementById('footpill'); if (fp) { fp.firstChild.className = 'dot ' + (S.online ? 'ok' : 'bad'); fp.lastChild.textContent = S.online ? 'Online' : 'Offline'; }
 }
-const saveLabel = () => ({ saved: 'All changes saved', unsaved: 'Saving…', offline: 'Saved on this device — will sync when online', conflict: 'Conflict — choose a version' }[S.saveState] || '');
+const fmtT = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+const saveLabel = () => ({ saved: 'All changes saved' + (S.savedAt ? ' · ' + fmtT(S.savedAt) : ''), unsaved: 'Saving…', offline: 'Saved on this device — will sync when online', conflict: 'Conflict — choose a version' }[S.saveState] || '');
 
 function renderFoot() {
   $status = h('span', { text: saveLabel() });
@@ -274,7 +289,7 @@ function renderSide() {
     list.append(h('button', { class: 'additem', onclick: addItemDialog }, icon('plus'), 'Add to service'));
   }
   $liveWrap = h('div', { class: 'liveboxwrap' },
-    h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'livepos' })),
+    h('div', { class: 'livelabel' }, h('span', { text: 'Main output' }), h('span', { id: 'svctimer', class: 'svctimer', style: 'display:none', title: 'Time since the first slide went live. Click to reset.', onclick: () => { S.liveStart = null; tickTimer(); } }), h('span', { id: 'livepos' })),
     h('div', { class: 'screen', id: 'livescreen', title: 'Double-click to fix a typo in the live text', ondblclick: liveEdit }, h('span', { class: 'badge', id: 'livebadge' }), h('div', { class: 'box' }, h('div', { class: 'txt', id: 'livetxt' }), h('div', { class: 'ref', id: 'liveref' })), h('div', { class: 'pmedia' })),
     h('div', { class: 'outwarn', id: 'outwarn', style: 'display:none' }, h('span', { text: 'No projector screen is open.' }), h('button', { class: 'btn small', text: 'Show it', onclick: () => showDisplays() })),
     h('div', { class: 'livebtns' },
@@ -324,28 +339,78 @@ function gettingStarted() {
     step(2, 'Connect the projector', 'Plug it in, then choose which screen shows the slides.', 'Set up displays', showDisplays, false),
     step(3, 'Build your first service', 'Pick songs, scripture and announcements in the order you’ll use them.', 'New service', newServiceDialog, false));
 }
+const esc = (t) => String(t == null ? '' : t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function loadFullService(s) { return S.svc && S.svc.id === s.id ? S.svc : await api('/services/' + s.id); }
+/** A one-page order of service for the band, pastor and tech team. */
+async function printOrder(s) {
+  let svc; try { svc = await loadFullService(s); } catch (e) { return toast(e.offline ? 'You are offline.' : e.message); }
+  const rows = svc.groups.map((g, i) => {
+    const song = g.type === 'song' && g.songId ? S.songs.find((x) => x.id === g.songId) : null;
+    const t = (GROUP_TYPES[g.type] || {}).label || g.type;
+    let detail = '';
+    if (g.type === 'song') detail = (song && song.arrangement ? song.arrangement.map((i2) => (song.sections[i2] || {}).label).filter(Boolean).join(' · ') : '') + (song && song.ccli ? `   CCLI #${song.ccli}` : '');
+    else if (g.type === 'countdown') detail = 'Countdown';
+    else detail = [...new Set(g.slides.map((x) => x.ref).filter(Boolean))].join(', ') || g.slides.map((x) => (x.text || '').split('\n')[0]).filter(Boolean).slice(0, 3).join(' / ');
+    return `<tr><td class="n">${i + 1}</td><td><b>${esc(g.title || t)}</b><div class="d">${esc(detail)}</div></td><td class="k">${esc(t)}</td></tr>`;
+  }).join('');
+  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print.');
+  w.document.write(`<!doctype html><title>${esc(svc.title)}</title><style>body{font:15px/1.4 Inter,system-ui,sans-serif;margin:40px;color:#111}h1{margin:0 0 2px;font-size:28px}.m{color:#666;margin-bottom:22px}table{width:100%;border-collapse:collapse}td{padding:9px 6px;border-bottom:1px solid #ddd;vertical-align:top}.n{width:30px;color:#888}.k{width:110px;color:#666;text-align:right}.d{color:#555;font-size:13px}</style><h1>${esc(svc.title)}</h1><div class="m">${esc([svc.date, fmtClock(svc.time) !== '—' ? fmtClock(svc.time) : ''].filter(Boolean).join(' · '))}</div><table>${rows}</table>`);
+  w.document.close(); w.focus(); setTimeout(() => w.print(), 300);
+}
+/** Which songs were used between two dates, with CCLI numbers: what churches report to CCLI. */
+async function showSongReport() {
+  const d = new Date(); const first = new Date(d.getFullYear(), d.getMonth(), 1);
+  const iso = (x) => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+  const from = h('input', { type: 'date', value: iso(first) }), to = h('input', { type: 'date', value: iso(d) });
+  const out = h('div', { class: 'report' }); let rows = [];
+  const run = async () => {
+    out.replaceChildren(h('div', { class: 'empty', text: 'Counting…' }));
+    const inRange = S.services.filter((s) => s.date && s.date >= from.value && s.date <= to.value);
+    const tally = new Map();
+    for (const s of inRange) {
+      let svc; try { svc = await loadFullService(s); } catch { continue; }
+      const seen = new Set();
+      for (const g of svc.groups) { if (g.type !== 'song' || seen.has(g.songId || g.title)) continue; seen.add(g.songId || g.title); const lib = S.songs.find((x) => x.id === g.songId); const key = g.songId || g.title; const t = tally.get(key) || { title: (lib && lib.title) || g.title, ccli: (lib && lib.ccli) || '', copyright: (lib && lib.copyright) || '', dates: [] }; t.dates.push(s.date); tally.set(key, t); }
+    }
+    rows = [...tally.values()].sort((x, y) => y.dates.length - x.dates.length || x.title.localeCompare(y.title));
+    out.replaceChildren(h('div', { class: 'sub', text: `${inRange.length} service${inRange.length === 1 ? '' : 's'} in this range` }), rows.length ? h('table', { class: 'list' }, h('thead', {}, h('tr', {}, ['Song', 'CCLI #', 'Times', 'Dates'].map((t) => h('th', { text: t })))), h('tbody', {}, rows.map((r) => h('tr', {}, h('td', {}, h('b', { text: r.title })), h('td', { text: r.ccli || '—' }), h('td', { text: String(r.dates.length) }), h('td', { class: 'sub', text: r.dates.join(', ') }))))) : h('div', { class: 'empty', text: 'No songs were used in this range.' }));
+  };
+  from.onchange = run; to.onchange = run;
+  const csv = () => { const q = (v) => '"' + String(v).replace(/"/g, '""') + '"'; const text = ['Song,CCLI #,Times used,Dates', ...rows.map((r) => [r.title, r.ccli, r.dates.length, r.dates.join(' ')].map(q).join(','))].join('\r\n'); const url = URL.createObjectURL(new Blob([text], { type: 'text/csv' })); const x = h('a', { href: url, download: `song-usage-${from.value}-to-${to.value}.csv` }); document.body.append(x); x.click(); x.remove(); URL.revokeObjectURL(url); };
+  run();
+  await modal('Song usage report', h('div', { class: 'scrip', style: 'min-width:min(620px,88vw)' }, h('div', { class: 'row', style: 'gap:10px;align-items:center' }, h('label', { class: 'f' }, 'From', from), h('label', { class: 'f' }, 'To', to)), out), [{ label: 'Download CSV', action: () => { csv(); return false; } }, { label: 'Done', cls: 'primary', value: null }]);
+}
+function nextServiceCard() {
+  const today = new Date().toISOString().slice(0, 10);
+  const sorted = [...S.services].sort((x, y) => (x.date || '').localeCompare(y.date || ''));
+  const s = sorted.find((x) => x.date >= today) || sorted[sorted.length - 1]; if (!s) return null;
+  return h('div', { class: 'card nextsvc' }, h('div', {}, h('div', { class: 'sub', text: s.date >= today ? 'Next service' : 'Most recent service' }), h('h3', { text: s.title }), h('div', { class: 'sub', text: [s.date, fmtClock(s.time) !== '—' ? fmtClock(s.time) : ''].filter(Boolean).join(' · ') })),
+    h('button', { class: 'btn primary', text: 'Open service', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } }));
+}
 function renderHome() {
   const tile = (icon, label, fn) => h('button', { class: 'tile', onclick: fn }, h('span', { class: 'big', text: icon }), label);
   const banner = S.conflict ? conflictBanner() : null;
   $main.replaceChildren(...[
     banner,
     !S.services.length ? gettingStarted() : null,
+    S.services.length && !S.svc ? nextServiceCard() : null,
     h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
       tile('⇪', 'Import slides', () => importSlidesDialog(null)),
       tile('🖥', 'Displays', showDisplays),
       S.user.isAdmin && tile('👥', 'Team', showTeam))),
-    h('h3', { class: 'section', text: 'Services' }),
+    h('div', { class: 'row', style: 'align-items:center;gap:12px;justify-content:space-between' }, h('h3', { class: 'section', style: 'margin:0', text: 'Services' }), S.services.length > 4 && h('input', { type: 'search', class: 'svcfind', placeholder: 'Find a service…', oninput: (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('table.list tbody tr').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } })),
     S.services.length ? h('table', { class: 'list' },
-      h('thead', {}, h('tr', {}, ['Date', 'Time', 'Name', 'Last modified', '', '', ''].map((t) => h('th', { text: t })))),
+      h('thead', {}, h('tr', {}, ['Date', 'Time', 'Name', 'Last modified', '', '', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, S.services.map((s) => h('tr', { class: 'row', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } },
         h('td', { text: s.date || '—' }), h('td', { text: fmtClock(s.time) }), h('td', {}, h('b', { text: s.title }), S.svc && S.svc.id === s.id && h('span', { class: 'sub', text: '  (open)' })),
         h('td', { class: 'sub', text: fmtDate(s.updatedAt) }),
         h('td', {}, h('button', { class: 'btn small', title: 'Change the name, date or start time', text: 'Edit', onclick: (e) => { e.stopPropagation(); editServiceDetails(s); } })),
+        h('td', {}, h('button', { class: 'icon', title: 'Print the order of service', text: '🖨', onclick: (e) => { e.stopPropagation(); printOrder(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Duplicate', text: '⧉', onclick: (e) => { e.stopPropagation(); duplicateService(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: (e) => { e.stopPropagation(); deleteService(s); } })))))
-    ) : h('div', { class: 'empty', text: 'No services yet. Create one to get started.' })].filter(Boolean));
+    ) : h('div', { class: 'empty', text: 'No services yet — click New Service to start Sunday’s plan.' })].filter(Boolean));
 }
 
 const pruneBar = (el) => { el.querySelectorAll('.grp').forEach((x) => { if (!x.querySelector('button')) x.remove(); }); return el; };
@@ -365,7 +430,7 @@ function renderItem() {
     S.conflict ? conflictBanner() : null,
     h('div', { class: 'view-head' },
       h('h2', {}, h('span', { class: 'gdot', style: `background:${t.color}` }), g.title || t.label),
-      ...(g.slides.length ? [h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
+      ...(g.slides.length ? [h('button', { class: 'btn small', title: 'Theme and background for every slide in this item', text: g.type === 'song' ? 'Song look' : 'Item look', onclick: () => slidesSettings(g, g.slides) }), h('button', { class: 'btn small' + (S.editMode ? ' primary' : ''), title: 'Pick slides to change their settings, duplicate or delete them', onclick: () => { S.editMode = !S.editMode; if (!S.editMode) S.sel.clear(); renderCenter(); } }, S.editMode ? 'Done' : 'Edit slides')] : [])),
     pruneBar(h('div', { class: 'itembar' },
     h('div', { class: 'grp' }, h('span', { class: 'gl', text: 'Add' }), g.type !== 'song' && h('button', { class: 'btn small', title: 'Look up a Bible passage and add it to this item', onclick: () => scriptureDialog(g) }, icon('book'), 'Bible verse'), g.type !== 'song' && h('button', { class: 'btn small', title: 'Add pictures or videos to this item', onclick: () => addMediaSlides(g) }, icon('image'), 'Photo / video'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => importSlidesDialog(g) }, icon('upload'), 'Import'), g.type !== 'song' && h('button', { class: 'btn small', onclick: () => pasteSlides(g) }, icon('plus'), 'Paste slides')),
     h('div', { class: 'grp' }, g.type === 'looping' && h('button', { class: 'btn small' + (g.loop && g.loop.on ? ' on' : ''), title: 'Slides advance automatically when this item goes live', onclick: () => loopDialog(g) }, icon('loop'), g.loop && g.loop.on ? `Loop · ${g.loop.seconds}s` : 'Loop'), ['looping', 'announcements', 'countdown'].includes(g.type) && h('button', { class: 'btn small' + (g.countdown ? ' on' : ''), onclick: () => countdownDialog(g) }, icon('clock'), g.countdown ? 'Countdown: ' + cdSummary(g.countdown) : 'Countdown')))),
@@ -477,12 +542,13 @@ function renderSongs() {
   $main.replaceChildren(
     h('div', { class: 'view-head' }, h('h2', { text: 'Songs' }), search, h('button', { class: 'btn', onclick: importSongsDialog }, icon('upload'), 'Import songs'), h('button', { class: 'btn primary', onclick: () => songDialog(null) }, icon('plus'), 'New song')),
     songs.length ? h('table', { class: 'list' },
-      h('thead', {}, h('tr', {}, ['Title', 'Sections', 'CCLI', '', ''].map((t) => h('th', { text: t })))),
-      h('tbody', {}, songs.map((s) => h('tr', { class: 'row', onclick: () => songDialog(s) },
+      h('thead', {}, h('tr', {}, ['Title', 'Sections', 'CCLI', '', '', ''].map((t) => h('th', { text: t })))),
+      h('tbody', {}, (S.songSort === 'new' ? [...songs].sort((x, y) => y.id - x.id) : songs).map((s) => h('tr', { class: 'row', onclick: () => songDialog(s) },
         h('td', {}, h('b', { text: s.title })),
         h('td', {}, h('span', { class: 'sections' }, s.sections.map((x) => h('span', { class: 'chip', style: `color:${kindColor(x.kind)}`, text: x.label })))),
         h('td', { class: 'sub', text: s.ccli }),
         h('td', {}, S.svc && h('button', { class: 'btn small', text: 'Add to service', onclick: (e) => { e.stopPropagation(); addSongToService(s); } })),
+        h('td', {}, h('button', { class: 'icon', title: 'Make a copy', text: '⧉', onclick: (e) => { e.stopPropagation(); duplicateSong(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: (e) => { e.stopPropagation(); deleteSong(s); } })))))
     ) : h('div', { class: 'empty', text: S.songs.length ? 'No matches.' : 'No songs yet. Add your first song — just paste the lyrics.' }));
 }
@@ -620,6 +686,12 @@ function songFooter(song) {
 /** A short fingerprint of a song's slides, remembered on each copy in a service so we can tell later whether the copy is still untouched. */
 const slidesSig = (slides) => { let x = 5381; for (const ch of slides.map((s) => s.text).join('\u0001')) x = ((x * 33) ^ ch.charCodeAt(0)) >>> 0; return x.toString(36); };
 const songSlides = (song) => sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song));
+async function duplicateSong(s) {
+  try {
+    const { id, ...rest } = s; const saved = await api('/songs', { method: 'POST', body: { ...rest, title: s.title + ' (copy)' } });
+    S.songs = [...S.songs, saved].sort((x, y) => x.title.localeCompare(y.title)); cache.set('songs', S.songs); renderSongs(); toast('Made a copy');
+  } catch (e) { toast(e.offline ? 'You are offline — songs can be copied once you reconnect.' : e.message); }
+}
 function deleteSong(s) {
   const was = S.songs;
   deferDelete(`Deleted “${s.title}”`, () => { S.songs = S.songs.filter((x) => x.id !== s.id); cache.set('songs', S.songs); renderSongs(); },
@@ -795,7 +867,7 @@ async function retrySave() {
     if (S.svc === svc && r.merged) { // combined with a teammate's changes on the server
       if (snapshot === JSON.stringify([svc.title, svc.date, svc.groups, svc.theme])) {
         Object.assign(svc, { groups: r.groups, title: r.title, date: r.date, theme: r.theme, version: r.version, updatedAt: r.updatedAt });
-        S.dirty = false; S.saveState = 'saved'; cache.del('pending_' + svc.id); cache.set('svc_' + svc.id, r);
+        S.dirty = false; S.saveState = 'saved'; S.savedAt = new Date(); cache.del('pending_' + svc.id); cache.set('svc_' + svc.id, r);
         if (!groupById(S.itemId)) S.itemId = svc.groups[0] && svc.groups[0].id;
         renderSide(); renderCenter(); refreshLive(); toast('Combined with changes from ' + (r.mergedWith || 'a teammate'));
       } else setTimeout(retrySave, 100);
@@ -984,16 +1056,17 @@ async function editSlide(g, s) {
     bgSel.addEventListener('change', () => { const v = bgSel.value; for (const k of ['type', 'c1', 'c2', 'image', 'video']) delete look[k]; if (v === 'solid') { look.type = 'solid'; look.c1 = look.c2 = bgColor.value; } else if (v === 'image' || v === 'video') { look.type = v; } redraw(); if ((v === 'image' && !look.image) ) bgPic.click(); if (v === 'video' && !look.video) bgVid.click(); });
     const reset = h('button', { type: 'button', class: 'btn small', onclick: () => { for (const k of Object.keys(look)) delete look[k]; sz = 0; sizeIn.value = 0; font.value = ''; bgSel.value = ''; color.value = eff().color; dim.value = eff().dim; redraw(); } }, 'Reset to theme');
     themeSel.addEventListener('change', () => { color.value = eff().color; dim.value = eff().dim; redraw(); });
+    const cue = h('input', { type: 'text', maxlength: 120, placeholder: 'e.g. Pastor comes up · last time through', value: slide.cue || '' });
     const bar = h('div', { class: 'sled-bar' }, font, color, bold, ital, caps, h('span', { class: 'tbsep' }), ...aligns, h('span', { class: 'tbsep' }), ...valigns, reset);
     body = h('div', { class: 'sled' },
-      h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use the bar below to change how it looks — only this slide changes.' })),
+      h('div', { class: 'sled-wrap' }, prev, h('div', { class: 'sub', text: 'Click the slide and type. Use “More options” to change how it looks — only this slide changes.' })),
       h('label', { class: 'f' }, 'Theme for this slide', themeSel),
-      bar, bgRow,
+      (() => { bar.style.display = 'none'; bgRow.style.display = 'none'; const t = h('button', { type: 'button', class: 'btn small', text: 'More options ▾', onclick: () => { const on = bar.style.display === 'none'; bar.style.display = on ? '' : 'none'; bgRow.style.display = on ? '' : 'none'; t.textContent = on ? 'Fewer options ▴' : 'More options ▾'; } }); return h('div', { class: 'row' }, t); })(), bar, bgRow,
       h('div', { style: 'display:grid;grid-template-columns:1fr 1fr;gap:10px' }, h('label', { class: 'f' }, g.type === 'song' ? 'Section type' : 'Type', kind), h('label', { class: 'f' }, 'Label (operator only)', label)),
-      refRow);
+      refRow, h('label', { class: 'f' }, 'Cue for the stage screen (band and speaker only)', cue));
     showSz(); syncRef();
     requestAnimationFrame(() => { redraw(); requestAnimationFrame(() => { redraw(); txt.focus(); }); });
-    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type !== 'song' && kind.value === '' ? '' : ref.value.trim(), size: sz, look: { ...look } }); };
+    apply = () => { slide.theme = themeSel.value; Object.assign(slide, { cue: cue.value.trim(), kind: kind.value, label: label.value.trim(), text: getText(), ref: g.type !== 'song' && kind.value === '' ? '' : ref.value.trim(), size: sz, look: { ...look } }); };
   }
   if (['looping', 'announcements'].includes(g.type)) {
     const from = h('input', { type: 'date', value: slide.from || '' }), to = h('input', { type: 'date', value: slide.to || '' });
@@ -1285,12 +1358,20 @@ async function pasteSlides(g) {
 
 // ---------- live engine ----------
 function currentRef() { return S.live.groupId && S.svc ? flattenService(S.svc.groups).find((x) => x.slide.id === S.live.slideId) : null; }
+function tickTimer() {
+  const el = document.getElementById('svctimer'); if (!el) return;
+  if (!S.liveStart) { el.style.display = 'none'; return; }
+  const sec = Math.floor((Date.now() - S.liveStart) / 1000), p2 = (n) => String(n).padStart(2, '0');
+  el.textContent = `⏱ ${sec >= 3600 ? Math.floor(sec / 3600) + ':' : ''}${p2(Math.floor(sec / 60) % 60)}:${p2(sec % 60)}`; el.style.display = '';
+}
+setInterval(tickTimer, 1000);
 function goLive(groupId, slideId, { noHistory } = {}) {
   if (S.frozen) return toast('Output is frozen — press F to unfreeze');
   const prev = S.live.slideId;
   if (!noHistory && prev && prev !== slideId) { S.history.push({ groupId: S.live.groupId, slideId: prev }); if (S.history.length > 50) S.history.shift(); }
   const prevGroup = S.live.groupId;
   S.live = { groupId, slideId, mode: 'slide' };
+  if (!S.liveStart) S.liveStart = Date.now();
   S.videoPaused = false; syncMusicForGroup(prevGroup, groupId); startAutomation(prevGroup, groupId);
   publish(); refreshLive(); armVideoNext();
 }
@@ -1321,7 +1402,7 @@ function payload() {
   const cur = currentRef(); const flat = S.svc ? flattenService(S.svc.groups) : [];
   const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id); const nxt = idx >= 0 ? flat[idx + 1] : null;
   return { by: clientId, n: ++S.n, mode: S.live.mode, church: S.church.name, theme: resolveTheme(cur && cur.group, cur && cur.slide),
-    slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', media: cur.slide.media || null, size: cur.slide.size || 0 } : null,
+    slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', cue: cur.slide.cue || '', media: cur.slide.media || null, size: cur.slide.size || 0 } : null,
     next: nxt ? { text: nxt.slide.text || (nxt.slide.media ? (nxt.slide.media.name || 'Media') : '') } : null,
     music: S.music ? { file: S.music.file, name: S.music.name || '', volume: S.music.volume, fadeIn: S.music.fadeIn, fadeOut: S.music.fadeOut } : null, musicFadeOut: S.lastFadeOut, mix: S.mix,
     alert: S.alert ? { text: S.alert } : null,
@@ -1689,11 +1770,13 @@ async function pickMedia({ types = ['image', 'video', 'audio'], multiple = true 
 function renderMedia() {
   const ups = h('div', { class: 'uplist' });
   const inp = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*,audio/*', class: 'hidden', onchange: async () => { await uploadFiles([...inp.files], ups); inp.value = ''; renderMedia(); } });
-  const tiles = S.media.map((m) => mediaTile(m, { onclick: () => mediaActions(m) }));
+  const q = (S.mediaQ || '').toLowerCase(), ty = S.mediaType || '';
+  const tiles = S.media.filter((m) => (!ty || m.type === ty) && (!q || (m.name || '').toLowerCase().includes(q))).map((m) => mediaTile(m, { onclick: () => mediaActions(m) }));
   const zone = h('div', { class: 'dropzone', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: async (e) => { e.preventDefault(); zone.classList.remove('over'); await uploadFiles([...e.dataTransfer.files], ups); renderMedia(); } },
     icon('upload'), h('span', { text: 'Drop images, videos and music here, or ' }), h('button', { class: 'btn small', onclick: () => inp.click() }, 'Choose files'), inp);
   $main.replaceChildren(h('div', { class: 'view-head' }, h('h2', { text: 'Media' }), h('span', { class: 'sub', text: S.media.length + ' files' })), zone, ups,
-    tiles.length ? h('div', { class: 'mgrid' }, tiles) : h('div', { class: 'empty', text: 'No media yet.' }));
+    S.media.length > 6 && h('div', { class: 'row', style: 'gap:8px;margin:10px 0' }, h('input', { type: 'search', placeholder: 'Search media…', value: S.mediaQ || '', oninput: (e) => { S.mediaQ = e.target.value; const pos = e.target.selectionStart; renderMedia(); const n = document.querySelector('input[placeholder="Search media…"]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } } }), h('select', { onchange: (e) => { S.mediaType = e.target.value; renderMedia(); } }, [['', 'Everything'], ['image', 'Pictures'], ['video', 'Videos'], ['audio', 'Music']].map(([v, l]) => h('option', { value: v, text: l, selected: (S.mediaType || '') === v })))),
+    tiles.length ? h('div', { class: 'mgrid' }, tiles) : h('div', { class: 'empty', text: S.media.length ? 'Nothing matches.' : 'No media yet — drop pictures, videos or music above.' }));
 }
 async function mediaActions(m) {
   const r = await modal(m.name, h('div', { class: 'mpreview' }, m.type === 'audio' ? h('audio', { src: mediaUrl(m.file), controls: true }) : m.type === 'video' ? h('video', { src: mediaUrl(m.file), controls: true }) : h('img', { src: mediaUrl(m.file) }), h('div', { class: 'sub', text: m.type + ' · ' + fmtSize(m.size) })),
@@ -2192,7 +2275,7 @@ async function importSlidesDialog(target) {
   const link = h('input', { type: 'text', placeholder: 'https://docs.google.com/presentation/d/…', autocomplete: 'off' });
   const msg = h('div', { class: 'sub' }); const list = h('div', { class: 'implist' }); const opts = h('div', { class: 'scrip' });
   let deck = null, deckName = 'Imported slides'; const urls = [];
-  const kind = h('select', {}, [['announcements', 'Announcements'], ['sermon', 'Sermon'], ['looping', 'Looping']].map(([v, l]) => h('option', { value: v, text: l })));
+  const kind = h('select', {}, [['announcements', 'Announcements'], ['sermon', 'Sermon'], ['looping', 'Slideshow']].map(([v, l]) => h('option', { value: v, text: l })));
   const title = h('input', { type: 'text', value: deckName }); const pics = h('input', { type: 'checkbox', checked: true });
   const read = async (getBuf, name) => {
     msg.className = 'sub'; msg.textContent = 'Reading…'; list.replaceChildren(); opts.replaceChildren(); deck = null;

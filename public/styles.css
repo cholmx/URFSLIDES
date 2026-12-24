@@ -441,3 +441,17 @@ input[type=file]::file-selector-button:hover{filter:brightness(1.08)}
 .toast{display:flex;align-items:center;gap:14px}
 .toastbtn{border:0;background:none;color:var(--accent);font:inherit;font-weight:600;cursor:pointer;padding:0}
 .outwarn{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:6px 0 0;padding:6px 10px;border-radius:10px;background:rgba(255,149,0,.15);color:#b25e00;font-size:12px;font-weight:500}
+
+table.list td:nth-child(1),table.list td:nth-child(2){white-space:nowrap}
+.popmenu{position:fixed;z-index:60;min-width:250px;background:var(--side);backdrop-filter:blur(30px);-webkit-backdrop-filter:blur(30px);box-shadow:var(--shadow),0 0 0 1px var(--line);border-radius:14px;padding:6px;display:flex;flex-direction:column}
+.popmenu .pm{display:flex;flex-direction:column;align-items:flex-start;gap:1px;border:0;background:none;color:inherit;font:inherit;text-align:left;padding:9px 12px;border-radius:9px;cursor:pointer}
+.popmenu .pm:hover{background:rgba(120,120,128,.14)}
+.nextsvc{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.nextsvc h3{margin:2px 0}
+
+.svctimer{margin-left:auto;margin-right:8px;cursor:pointer;font-variant-numeric:tabular-nums;color:var(--sub);font-size:12px}
+.svcfind{max-width:240px}
+.report table{margin-top:10px}
+
+.nextsvc{padding:16px 20px;margin-bottom:16px}
+@media (max-width:1400px){table.list th:nth-child(4),table.list td:nth-child(4){display:none}}
