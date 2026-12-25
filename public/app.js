@@ -323,7 +323,10 @@ function sortable(el, container, onMove) {
 }
 
 // ----- center -----
+/** Phones only run a service: no songs, media or theme pages there. */
+const onPhone = () => window.matchMedia('(max-width:760px)').matches;
 function renderCenter() {
+  if (onPhone() && ['songs', 'media', 'themes'].includes(S.view)) S.view = 'home';
   if (S.view === 'songs') return renderSongs();
   if (S.view === 'themes') return renderThemes();
   if (S.view === 'scripture') { S.view = 'home'; }
@@ -396,14 +399,14 @@ function renderHome() {
     banner,
     !S.services.length ? gettingStarted() : null,
     S.services.length && !S.svc ? nextServiceCard() : null,
-    S.svc && !S.svc.groups.length ? h('div', { class: 'card nextsvc' }, h('div', {}, h('h3', { text: `“${S.svc.title}” is open and empty` }), h('div', { class: 'sub', text: 'Add the first thing for the service: a song, a sermon, announcements…' })), h('button', { class: 'btn primary', text: 'Add the first item', onclick: addItemDialog })) : null,
+    S.svc && !S.svc.groups.length ? h('div', { class: 'card nextsvc' }, h('div', {}, h('h3', { text: `“${S.svc.title}” is open and empty` }), h('div', { class: 'sub', text: 'Add the first thing for the service: a song, a sermon, announcements…' })), h('button', { class: 'btn primary noph', text: 'Add the first item', onclick: addItemDialog })) : null,
     null && h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
       tile('⇪', 'Import slides', () => importSlidesDialog(null)),
       tile('🖥', 'Displays', showDisplays),
       S.user.isAdmin && tile('👥', 'Team', showTeam))),
-    h('div', { class: 'row', style: 'align-items:center;gap:12px;justify-content:space-between;margin-top:18px' }, h('h3', { class: 'section', style: 'margin:0', text: 'Services' }), h('div', { class: 'row', style: 'gap:8px;align-items:center' }, S.services.length > 4 &&  h('input', { type: 'search', class: 'svcfind', placeholder: 'Find a service…', oninput: (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('table.list tbody tr').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } }), h('button', { class: 'btn small primary', text: 'New service', onclick: newServiceDialog }))),
+    h('div', { class: 'row', style: 'align-items:center;gap:12px;justify-content:space-between;margin-top:18px' }, h('h3', { class: 'section', style: 'margin:0', text: 'Services' }), h('div', { class: 'row noph', style: 'gap:8px;align-items:center' }, S.services.length > 4 &&  h('input', { type: 'search', class: 'svcfind', placeholder: 'Find a service…', oninput: (e) => { const q = e.target.value.toLowerCase(); document.querySelectorAll('table.list tbody tr').forEach((r) => { r.style.display = r.textContent.toLowerCase().includes(q) ? '' : 'none'; }); } }), h('button', { class: 'btn small primary', text: 'New service', onclick: newServiceDialog }))),
     S.services.length ? h('table', { class: 'list' },
       h('thead', {}, h('tr', {}, ['Date', 'Time', 'Name', 'Last modified', '', '', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, S.services.map((s) => h('tr', { class: 'row', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } },
@@ -696,7 +699,8 @@ function songFooter(song) {
 }
 /** A short fingerprint of a song's slides, remembered on each copy in a service so we can tell later whether the copy is still untouched. */
 const slidesSig = (slides) => { let x = 5381; for (const ch of slides.map((s) => s.text).join('\u0001')) x = ((x * 33) ^ ch.charCodeAt(0)) >>> 0; return x.toString(36); };
-const songSlides = (song) => sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song));
+/** A song's slides, with a blank one first so the screen is clean until you are ready for the words. */
+const songSlides = (song) => { const s = sectionsToSlides(song.sections, song.perSlide || 4, song.arrangement, songFooter(song)); return s.length ? [{ id: uid(), kind: 'intro', text: '', label: 'Blank' }, ...s] : s; };
 async function duplicateSong(s) {
   try {
     const { id, ...rest } = s; const saved = await api('/songs', { method: 'POST', body: { ...rest, title: s.title + ' (copy)' } });

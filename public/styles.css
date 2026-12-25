@@ -502,6 +502,12 @@ input[type=number]{width:100px}
   table.list th:nth-child(2),table.list td:nth-child(2),table.list th:nth-child(4),table.list td:nth-child(4){display:none}
   table.list th:nth-child(6),table.list td:nth-child(6),table.list th:nth-child(7),table.list td:nth-child(7){display:none}
   .view-head{flex-wrap:wrap;gap:8px}
+  /* on a phone you only click through the service: no settings, editing or library */
+  .topbar>*:not(.mbtn):not(.seg){display:none!important}
+  .topbar .seg .tab:not(:first-child){display:none}
+  .lib,.noph,.itembar,.selbar,.slide.add,.slide .sh .icon,.slide .editdot,.view-head .btn,.emptyitem .row,.gs,.side .additem,.side .item .icon,.side .audio,.side .svc-tools,.mbar+*{display:none!important}
+  table.list th:nth-child(n+5),table.list td:nth-child(n+5){display:none}
+  table.list tr.row{cursor:pointer}
   .lib{top:56px;width:min(92vw,340px)}
   .card.nextsvc{flex-wrap:wrap;gap:10px}
 }
