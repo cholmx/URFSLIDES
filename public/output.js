@@ -170,6 +170,15 @@ function applyAlert(a) {
   document.body.classList.toggle('stage', cfg.kind === 'stage');
   if (a && a.text) { el.firstChild.textContent = a.text; el.classList.add('on'); } else el.classList.remove('on');
 }
+/** Resolves once a layer's pictures, video first frames and background image are ready to show (or after a short wait). */
+function ready(layer) {
+  const jobs = [];
+  layer.querySelectorAll('video').forEach((v) => { if (v.readyState < 2) jobs.push(new Promise((r) => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('error', r, { once: true }); })); });
+  layer.querySelectorAll('img').forEach((i) => { if (!i.complete) jobs.push(new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })); });
+  const m = /url\(["']?([^"')]+)["']?\)/.exec(layer.style.background || '');
+  if (m) jobs.push(new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = m[1]; }));
+  return jobs.length ? Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 1200))]) : Promise.resolve();
+}
 async function render(p) {
   applyAlert(p.alert);
   if (p.refresh && last) { // timer top-up only: don't redraw the slide
@@ -204,10 +213,11 @@ async function render(p) {
     next.style.background = cfg.transparent ? 'none' : slide || cleared || p.mode === 'logo' ? themeCss(t).background : '#000';
     placeBox(next, box);
     const shown = slide ? slide : p.mode === 'logo' ? { text: p.church || '' } : { text: '' };
-    next.classList.add('on'); // visible before measuring
     requestAnimationFrame(() => fitHug(box, txt, shown));
     fitHug(box, txt, shown);
   }
+  await ready(next); // backgrounds and pictures are loaded before the fade starts, so it never dips through black
+  if (mine !== ticket) return;
   cur.classList.remove('top'); next.classList.add('on', 'top'); front = 1 - front; // the new slide fades in over the old one, which stays until it is covered
   duckTarget = video && !video.muted && !slide.media.mute ? 0.2 : 1; // music dips while a video with sound plays
   setTimeout(() => { if (layers[1 - front] === cur) { cur.classList.remove('on'); clearMedia(cur); backdrop(cur, null); } }, FADE + 60);
