@@ -1,7 +1,7 @@
 import { qrSvg } from '/qr.mjs';
 import { parsePptx } from '/pptx.mjs';
 import { parseSongText } from '/songimport.mjs';
-import { validRect, dimOf, textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { ready, validRect, dimOf, textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? await (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -739,15 +739,29 @@ function setItemBackground(g, m) {
   toast(`Background set for “${g.title || 'this item'}”`);
 }
 /** The middle of the screen takes drops too: songs and verses are added to the end of the playlist; on a song's page a picture or video becomes the background of the whole song. */
+function setSlideBackground(g, s, m) {
+  const isVid = /\.(mp4|webm)$/i.test(m.file), isImg = /\.(jpe?g|png|gif|webp)$/i.test(m.file);
+  if (!isVid && !isImg) return toast(m.type === 'audio' ? 'That is music, not a picture or video.' : 'Use a picture, or an MP4 or WebM video.');
+  const look = { ...(s.look || {}) }; for (const k of ['type', 'c1', 'c2', 'image', 'video', 'dim', 'angle']) delete look[k];
+  s.look = Object.assign(look, isVid ? { type: 'video', video: m.file, dim: 0 } : { type: 'image', image: m.file, dim: 0 });
+  touch(); renderCenter(); renderSide(); refreshLive(); if (S.live.slideId === s.id) publish();
+  toast('Background set for this slide');
+}
 function wireMainDrop(el) {
-  const bgTarget = () => { const g = S.view === 'item' && curGroup(); return g && g.type === 'song' ? g : null; };
-  el.addEventListener('dragover', (e) => { if (!S.svc || !e.dataTransfer.types.includes(LIB_MIME)) return; e.preventDefault(); el.classList.add('bgover'); });
-  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) el.classList.remove('bgover'); });
+  // a picture or video dropped on a slide becomes that slide's background; dropped elsewhere on the page, the whole item's
+  const bgTarget = () => { const g = S.view === 'item' && curGroup(); return g && !['looping', 'countdown'].includes(g.type) && !g.slides.every((x) => x.media) ? g : null; };
+  const cardOf = (e) => { const c = e.target.closest && e.target.closest('.slide[data-id]'); return c ? c : null; };
+  const clearOver = () => { el.classList.remove('bgover'); el.querySelectorAll('.slide.bgover').forEach((x) => x.classList.remove('bgover')); };
+  el.addEventListener('dragover', (e) => {
+    if (!S.svc || !e.dataTransfer.types.includes(LIB_MIME)) return; e.preventDefault(); clearOver();
+    const c = libDragKind === 'media' && bgTarget() ? cardOf(e) : null; if (c) c.classList.add('bgover'); else el.classList.add('bgover');
+  });
+  el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) clearOver(); });
   el.addEventListener('drop', (e) => {
-    el.classList.remove('bgover'); const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return; e.preventDefault();
+    const card = cardOf(e); clearOver(); const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return; e.preventDefault();
     try {
       const data = JSON.parse(raw), g = bgTarget();
-      if (data.kind === 'media' && g) { const m = S.media.find((x) => x.id === data.id); if (m) setItemBackground(g, m); }
+      if (data.kind === 'media' && g) { const m = S.media.find((x) => x.id === data.id); const s = card && g.slides.find((x) => x.id === card.dataset.id); if (m && s && !s.media) setSlideBackground(g, s, m); else if (m) setItemBackground(g, m); }
       else dropToService(data, S.svc.groups.length);
     } catch { /* ignore a bad drop */ }
   });
@@ -1513,7 +1527,8 @@ function refreshLive() {
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
   if (!m) fitSlide(box, txt, shown, { min: 6, max: 60 });
   scr.dataset.fk = fkey;
-  if (ghost) { ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); ghost.classList.add('ghost'); ghost.querySelectorAll('.badge').forEach((e) => e.remove()); scr.append(ghost); setTimeout(() => ghost.remove(), 380); }
+  if (ghost) { ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); ghost.classList.add('ghost'); ghost.querySelectorAll('.badge').forEach((e) => e.remove()); ghost.style.animationPlayState = 'paused'; scr.append(ghost); // the old picture stays until the new background has loaded, then fades away
+    ready(scr).then(() => { ghost.style.animationPlayState = ''; setTimeout(() => ghost.remove(), 380); }); setTimeout(() => ghost.remove(), 2000); }
   document.getElementById('bBlank').classList.toggle('active', S.live.mode === 'blank');
   document.getElementById('bClear').classList.toggle('active', S.live.mode === 'clear');
   document.getElementById('bLogo').classList.toggle('active', S.live.mode === 'logo');
@@ -1805,7 +1820,7 @@ async function moveMedia(m, folder) {
   const name = (folder ? folder + FSEP : '') + mBase(m);
   const r = await api('/media/' + m.id, { method: 'PUT', body: { name } }); m.name = (r && r.name) || name; cache.set('media', S.media);
 }
-const mediaTile = (m, { onclick, sel, showFolder } = {}) => h('div', { class: 'mtile' + (sel ? ' sel' : ''), onclick },
+const mediaTile = (m, { onclick, sel, showFolder, drag } = {}) => h('div', { class: 'mtile' + (sel ? ' sel' : ''), onclick, draggable: !!drag, ondragstart: drag ? (e) => libDrag(e, { kind: 'media', id: m.id }) : null },
   h('div', { class: 'mt-img' }, m.type === 'audio' ? h('div', { class: 'aicon' }, icon('music')) : mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true })),
   h('div', { class: 'mt-name', text: mBase(m), title: mBase(m) }), h('div', { class: 'mt-sub', text: m.type + ' · ' + fmtSize(m.size) }));
 
@@ -1844,7 +1859,7 @@ function renderMedia() {
   const inp = h('input', { type: 'file', multiple: true, accept: 'image/*,video/*,audio/*', class: 'hidden', onchange: async () => { await uploadIntoFolder([...inp.files], ups, cur); inp.value = ''; renderMedia(); } });
   const q = (S.mediaQ || '').toLowerCase(), ty = S.mediaType || '';
   const inFolder = (m) => cur === null || mFolder(m) === cur;
-  const tiles = S.media.filter((m) => inFolder(m) && (!ty || m.type === ty) && (!q || (m.name || '').toLowerCase().includes(q))).map((m) => mediaTile(m, { onclick: () => mediaActions(m), showFolder: cur === null }));
+  const tiles = S.media.filter((m) => inFolder(m) && (!ty || m.type === ty) && (!q || (m.name || '').toLowerCase().includes(q))).map((m) => mediaTile(m, { onclick: () => mediaActions(m), showFolder: cur === null, drag: true }));
   const zone = h('div', { class: 'dropzone', ondragover: (e) => { e.preventDefault(); zone.classList.add('over'); }, ondragleave: () => zone.classList.remove('over'), ondrop: async (e) => { e.preventDefault(); zone.classList.remove('over'); await uploadIntoFolder([...e.dataTransfer.files], ups, cur); renderMedia(); } },
     icon('upload'), h('span', { text: cur ? `Drop files here to put them in “${cur}”, or ` : 'Drop images, videos and music here, or ' }), h('button', { class: 'btn small', onclick: () => inp.click() }, 'Choose files'), inp);
   const folders = mFolders(); const unfiled = S.media.filter((m) => !mFolder(m)).length;

@@ -246,6 +246,16 @@ export function backdrop(layer, t) {
   w.append(v, d); layer.prepend(w); v.play().catch(() => {});
 }
 
+/** Resolves once a layer's pictures, video first frames and background image are ready to show (or after a short wait). */
+export function ready(layer) {
+  const jobs = [];
+  layer.querySelectorAll('video').forEach((v) => { if (v.readyState < 2) jobs.push(new Promise((r) => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('error', r, { once: true }); })); });
+  layer.querySelectorAll('img').forEach((i) => { if (!i.complete) jobs.push(new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })); });
+  const m = /url\(["']?([^"')]+)["']?\)/.exec(layer.style.background || '');
+  if (m) jobs.push(new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = m[1]; }));
+  return jobs.length ? Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 1200))]) : Promise.resolve();
+}
+
 /** A text box position { x, y, w, h } in percent of the screen, or null when it is not a usable one. */
 export const validRect = (r) => !!r && [r.x, r.y, r.w, r.h].every((v) => Number.isFinite(Number(v))) && r.w >= 8 && r.h >= 8;
 export function applyTheme(layer, box, txt, t, { background = true, video = false } = {}) {

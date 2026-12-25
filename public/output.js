@@ -1,4 +1,4 @@
-import { fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown, mediaUrl, applyFontCss } from '/lib.mjs';
+import { ready, fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown, mediaUrl, applyFontCss } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -169,15 +169,6 @@ function applyAlert(a) {
   const el = document.getElementById('alert'); if (!el) return;
   document.body.classList.toggle('stage', cfg.kind === 'stage');
   if (a && a.text) { el.firstChild.textContent = a.text; el.classList.add('on'); } else el.classList.remove('on');
-}
-/** Resolves once a layer's pictures, video first frames and background image are ready to show (or after a short wait). */
-function ready(layer) {
-  const jobs = [];
-  layer.querySelectorAll('video').forEach((v) => { if (v.readyState < 2) jobs.push(new Promise((r) => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('error', r, { once: true }); })); });
-  layer.querySelectorAll('img').forEach((i) => { if (!i.complete) jobs.push(new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })); });
-  const m = /url\(["']?([^"')]+)["']?\)/.exec(layer.style.background || '');
-  if (m) jobs.push(new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = m[1]; }));
-  return jobs.length ? Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 1200))]) : Promise.resolve();
 }
 async function render(p) {
   applyAlert(p.alert);

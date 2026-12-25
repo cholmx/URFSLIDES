@@ -483,3 +483,5 @@ input[type=number]{width:100px}
 .chipbtn{border:0;border-radius:999px;padding:6px 12px;background:var(--fill);color:var(--text);font-size:13px;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
 .chipbtn:hover{background:var(--fill2,var(--fill));filter:brightness(1.15)}.chipbtn.on{background:var(--accent);color:#fff}.chipbtn.add{background:transparent;color:var(--accent);border:1px dashed var(--line)}
 .chipbtn .n{font-size:11px;opacity:.7}
+
+.slide.bgover .thumb{box-shadow:0 0 0 3px var(--accent)}
