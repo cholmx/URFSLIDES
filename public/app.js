@@ -154,6 +154,10 @@ async function boot() {
   if (st.needsSetup) return renderAuth('setup');
   if (!st.user) return renderAuth('login');
   S.user = st.user;
+  // A phone only needs the remote: send it there (add ?full=1 to the address to see the whole app)
+  if (window.matchMedia('(max-width:760px) and (pointer:coarse)').matches && !/[?&]full=1/.test(location.search)) {
+    try { const r = await api('/remote'); if (r && r.token) { location.replace('/remote/' + r.token); return; } } catch { /* offline: fall through to the app */ }
+  }
   await loadData();
   connectWs();
   renderMain();
@@ -217,6 +221,8 @@ function popMenu(anchor, entries, side) {
   setTimeout(() => document.addEventListener('click', function off(ev) { if (!m.contains(ev.target)) { m.remove(); document.removeEventListener('click', off); } }), 0);
 }
 const toolsMenu = (anchor) => popMenu(anchor, [
+  ['Undo last change', 'Ctrl+Z — brings back an edit or a deleted slide', () => undoEdit(1)],
+  ['Redo', 'Ctrl+Shift+Z', () => undoEdit(-1)],
   ['Phone remote', 'Control the slides from a phone', showRemote],
   ['Pre-service checklist', 'Check everything is ready; backups', showChecklist],
   ['Song usage report', 'Which songs were used, for CCLI', showSongReport],
@@ -475,7 +481,7 @@ function selectionBar(g) {
   return h('div', { class: 'selbar' }, h('b', { text: `${n} slide${n > 1 ? 's' : ''} selected` }),
     h('button', { class: 'btn small primary', onclick: () => (n === 1 ? editSlide(g, picked[0]) : slidesSettings(g, picked)) }, icon('palette'), n === 1 ? 'Edit / style' : 'Style'),
     h('button', { class: 'btn small', onclick: () => { for (const p of [...picked].reverse()) { const i = g.slides.indexOf(p); g.slides.splice(i + 1, 0, { ...p, id: uid() }); } S.sel.clear(); touch(); renderCenter(); renderSide(); } }, 'Duplicate'),
-    h('button', { class: 'btn small', onclick: async () => { if (!(await confirmBox(`Delete ${n} slide${n > 1 ? 's' : ''}?`, 'Delete'))) return; g.slides = g.slides.filter((x) => !S.sel.has(x.id)); S.sel.clear(); touch(); renderCenter(); renderSide(); } }, 'Delete'),
+    h('button', { class: 'btn small', onclick: async () => { if (!(await confirmBox(`Delete ${n} slide${n > 1 ? 's' : ''}?`, 'Delete'))) return; g.slides = g.slides.filter((x) => !S.sel.has(x.id)); S.sel.clear(); touch(); renderCenter(); renderSide(); undoToast(`Deleted ${n} slide${n > 1 ? 's' : ''}`); } }, 'Delete'),
     h('button', { class: 'btn small', onclick: () => { S.sel = new Set(g.slides.map((x) => x.id)); renderCenter(); } }, 'Select all'),
     h('button', { class: 'btn small', onclick: () => { S.sel.clear(); S.editMode = false; renderCenter(); } }, 'Done'));
 }
@@ -524,7 +530,7 @@ function editInline(g, s, card) {
     txt.contentEditable = 'false'; txt.classList.remove('editing'); if (hasRef) { ref.contentEditable = 'false'; ref.classList.remove('editing'); } card.draggable = true;
     const now = cancelled ? was : txt.innerText.replace(/\n+$/, ''), nowRef = hasRef && !cancelled ? ref.innerText.replace(/\s+/g, ' ').trim() : wasRef;
     if (now === was && nowRef === wasRef) { renderCenter(); return; }
-    s.text = now; if (hasRef) s.ref = nowRef; touch(); renderCenter(); renderSide();
+    s.text = now; if (hasRef) s.ref = nowRef; touch(); renderCenter(); renderSide(); undoToast('Slide changed');
     if (S.live.slideId === s.id) publish();
     offerSaveToSong(g, s, was);
   };
@@ -1155,7 +1161,7 @@ async function editSlide(g, s) {
   if (!r) return;
   const was = slide.text; apply();
   if (isNew) g.slides.push(slide);
-  touch(); renderCenter(); renderSide();
+  touch(); renderCenter(); renderSide(); if (!isNew) undoToast('Slide saved');
   if (S.live.slideId === slide.id) publish(); // fix a typo on the live slide without interruption
   if (!isNew) offerSaveToSong(g, slide, was);
 }
@@ -2216,6 +2222,7 @@ function recordUndo() {
   }
   S.snap = cur;
 }
+const undoToast = (msg) => toast(msg, { label: 'Undo', run: () => undoEdit(1) });
 function undoEdit(dir) {
   if (!S.svc) return;
   const from = dir > 0 ? S.undo : S.redo, to = dir > 0 ? S.redo : S.undo;

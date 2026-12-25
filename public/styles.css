@@ -524,3 +524,5 @@ input[type=number]{width:100px}
   .phbig{display:block;width:100%;padding:0;border:0;background:none;cursor:pointer}
   .phbig .screen{pointer-events:none}
 }
+
+@media (max-width:1600px){.pill.problem span:last-child{display:inline}.pill.problem{padding:4px 10px}}
