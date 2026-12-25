@@ -392,6 +392,20 @@ function nextServiceCard() {
   return h('div', { class: 'card nextsvc' }, h('div', {}, h('div', { class: 'sub', text: s.date >= today ? 'Next service' : 'Most recent service' }), h('h3', { text: s.title }), h('div', { class: 'sub', text: [fmtDay(s.date), fmtClock(s.time) !== '—' ? fmtClock(s.time) : ''].filter(Boolean).join(' · ') })),
     h('button', { class: 'btn primary', text: 'Open service', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } }));
 }
+/** Phones: a big picture of the slide that comes next (or the first one), at the top of the Services page. Tap it to show it. */
+function renderPhoneNext() {
+  const wrap = document.getElementById('phnext'); if (!wrap) return;
+  const flat = S.svc ? flattenService(S.svc.groups) : [];
+  const idx = flat.findIndex((x) => S.live.slideId && x.slide.id === S.live.slideId);
+  const nx = flat[idx + 1];
+  if (!flat.length || !nx) { wrap.replaceChildren(h('div', { class: 'sub', text: flat.length ? 'That was the last slide.' : '' })); return; }
+  const scr = h('div', { class: 'screen' }, h('div', { class: 'box' }, h('div', { class: 'txt' }), h('div', { class: 'ref' })));
+  const box = scr.querySelector('.box'), txt = scr.querySelector('.txt'); const m = nx.slide.media;
+  wrap.replaceChildren(h('div', { class: 'phlabel' }, h('b', { text: idx < 0 ? 'Start with' : 'Next' }), h('span', { class: 'sub', text: (nx.group.title || (GROUP_TYPES[nx.group.type] || {}).label || '') })), h('button', { class: 'phbig', title: 'Tap to show this slide', onclick: () => step(1) }, scr));
+  if (m) { scr.style.background = '#000'; box.style.display = 'none'; scr.append(h('div', { class: 'pmedia', style: 'display:block' }, mediaThumb(m, { bare: true }))); return; }
+  const t = resolveTheme(nx.group, nx.slide); applyTheme(scr, box, txt, t, { background: false }); scr.style.background = themeCss(t).background;
+  requestAnimationFrame(() => fitSlide(box, txt, withSiblings(nx.group, nx.slide), { min: 6, max: 60 }));
+}
 function renderHome() {
   const tile = (icon, label, fn) => h('button', { class: 'tile', onclick: fn }, h('span', { class: 'big', text: icon }), label);
   const banner = S.conflict ? conflictBanner() : null;
@@ -399,6 +413,7 @@ function renderHome() {
     banner,
     !S.services.length ? gettingStarted() : null,
     S.services.length && !S.svc ? nextServiceCard() : null,
+    S.svc && S.svc.groups.length ? h('div', { id: 'phnext', class: 'phnext' }) : null,
     S.svc && !S.svc.groups.length ? h('div', { class: 'card nextsvc' }, h('div', {}, h('h3', { text: `“${S.svc.title}” is open and empty` }), h('div', { class: 'sub', text: 'Add the first thing for the service: a song, a sermon, announcements…' })), h('button', { class: 'btn primary noph', text: 'Add the first item', onclick: addItemDialog })) : null,
     null && h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
@@ -417,6 +432,7 @@ function renderHome() {
         h('td', {}, h('button', { class: 'icon', title: 'Duplicate', text: '⧉', onclick: (e) => { e.stopPropagation(); duplicateService(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Delete', text: '🗑', onclick: (e) => { e.stopPropagation(); deleteService(s); } })))))
     ) : h('div', { class: 'empty', text: 'No services yet — click New Service to start Sunday’s plan.' })].filter(Boolean));
+  renderPhoneNext();
 }
 
 const pruneBar = (el) => { el.querySelectorAll('.grp').forEach((x) => { if (!x.querySelector('button')) x.remove(); }); return el; };
@@ -1552,6 +1568,7 @@ function refreshLive() {
   const flat = S.svc ? flattenService(S.svc.groups) : []; const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id);
   document.getElementById('livepos').textContent = cur ? `${idx + 1} / ${flat.length}` : '';
   const nx = idx >= 0 ? flat[idx + 1] : null;
+  renderPhoneNext();
   document.getElementById('nextline').replaceChildren(...(nx ? [h('b', { text: 'Next: ' }), (nx.slide.text || (nx.slide.media && (nx.slide.media.name || 'Media')) || '').split('\n')[0]] : cur ? ['End of service'] : S.svc ? ['Nothing on screen yet — click a slide to show it.'] : []));
   document.querySelectorAll('.slide[data-id]').forEach((el) => {
     const on = el.dataset.id === S.live.slideId && S.live.mode === 'slide';

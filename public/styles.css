@@ -516,3 +516,11 @@ input[type=number]{width:100px}
 .lib.away{transform:translateX(105%);opacity:0;pointer-events:none}
 .item.bgover{outline:3px dashed var(--accent);outline-offset:-3px;background:rgba(10,132,255,.14)}
 .libtile .bgbtn{right:auto;left:6px}
+
+.phnext{display:none}
+@media (max-width:760px){
+  .phnext{display:block;margin-bottom:18px}
+  .phlabel{display:flex;align-items:baseline;gap:10px;margin:0 2px 8px;font-size:15px}.phlabel b{font-size:17px}
+  .phbig{display:block;width:100%;padding:0;border:0;background:none;cursor:pointer}
+  .phbig .screen{pointer-events:none}
+}
