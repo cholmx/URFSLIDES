@@ -231,7 +231,7 @@ export function themeCss(t) {
 
 /** Apply a theme to a layer (background/colour), its text box, its text and its reference line (.ref, shown below the text). */
 /** Looping muted video behind the text (theme type 'video'). Pass a non-video theme (or null) to remove it. */
-export function backdrop(layer, t) {
+export function backdrop(layer, t, { still = false } = {}) {
   const old = layer.querySelector(':scope > .bgwrap');
   const file = t && t.type === 'video' && /^[a-f0-9]{64}\.(mp4|webm)$/.test(t.video || '') ? t.video : '';
   const dim = file ? dimOf(t) : 0;
@@ -240,10 +240,12 @@ export function backdrop(layer, t) {
   if (old) old.remove();
   const w = document.createElement('div'); w.className = 'bgwrap'; w.dataset.file = file;
   w.style.cssText = 'position:absolute;inset:0;overflow:hidden;pointer-events:none';
-  const v = document.createElement('video'); Object.assign(v, { src: mediaUrl(file), muted: true, loop: true, autoplay: true, playsInline: true });
+  const v = document.createElement('video');
+  if (still) Object.assign(v, { src: mediaUrl(file) + '#t=0.5', muted: true, preload: 'metadata', playsInline: true }); // a picture of the video, for small slide cards
+  else Object.assign(v, { src: mediaUrl(file), muted: true, loop: true, autoplay: true, playsInline: true });
   v.muted = true; v.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
   const d = document.createElement('div'); d.style.cssText = `position:absolute;inset:0;background:rgba(0,0,0,${dim / 100})`;
-  w.append(v, d); layer.prepend(w); v.play().catch(() => {});
+  w.append(v, d); layer.prepend(w); if (!still) v.play().catch(() => {});
 }
 
 /** Resolves once a layer's pictures, video first frames and background image are ready to show (or after a short wait). */
@@ -258,10 +260,10 @@ export function ready(layer) {
 
 /** A text box position { x, y, w, h } in percent of the screen, or null when it is not a usable one. */
 export const validRect = (r) => !!r && [r.x, r.y, r.w, r.h].every((v) => Number.isFinite(Number(v))) && r.w >= 8 && r.h >= 8;
-export function applyTheme(layer, box, txt, t, { background = true, video = false } = {}) {
+export function applyTheme(layer, box, txt, t, { background = true, video = false, still = false } = {}) {
   const c = themeCss(t);
   if (background) layer.style.background = c.background;
-  if (video) backdrop(layer, t);
+  if (video) backdrop(layer, t, { still });
   box.style.position = 'relative'; box.style.zIndex = '1';
   layer.style.color = c.color;
   Object.assign(box.style, { width: c.boxWidth, height: c.boxHeight, display: 'flex', flexDirection: 'column', justifyContent: c.alignItems, alignItems: 'stretch' });

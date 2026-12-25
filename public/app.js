@@ -576,7 +576,7 @@ function slideCard(g, s, i) {
   if (S.live.slideId === s.id && S.live.mode !== undefined) card.classList.toggle('live', true);
   if (S.sel.has(s.id)) card.classList.add('picked');
   const th = card.querySelector('.thumb'); th._slide = !s.text && !s.media && g.type === 'countdown' ? { ...s, text: '10:00' } : withSiblings(g, s);
-  if (s.media) th.style.background = '#000'; else applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g, s));
+  if (s.media) th.style.background = '#000'; else applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g, s), { video: true, still: true });
   card.dataset.kindcolor = color;
   sortable(card, card.parentNode || document.body, (from, to) => {
     const a = g.slides.findIndex((x) => x.id === from), b = g.slides.findIndex((x) => x.id === to);
