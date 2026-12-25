@@ -511,3 +511,8 @@ input[type=number]{width:100px}
   .lib{top:56px;width:min(92vw,340px)}
   .card.nextsvc{flex-wrap:wrap;gap:10px}
 }
+
+.lib{transition:transform .22s ease,opacity .18s ease}
+.lib.away{transform:translateX(105%);opacity:0;pointer-events:none}
+.item.bgover{outline:3px dashed var(--accent);outline-offset:-3px;background:rgba(10,132,255,.14)}
+.libtile .bgbtn{right:auto;left:6px}
