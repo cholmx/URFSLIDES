@@ -533,3 +533,12 @@ input[type=number]{width:100px}
 .navdrawer .brand{padding:0 6px 14px}
 .navitem{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:0;background:none;color:var(--text);padding:12px 14px;border-radius:12px;font-size:16px;cursor:pointer}
 .navitem:hover{background:var(--fill)}.navitem.on{background:var(--accent);color:#fff}.navitem.on .sub{color:rgba(255,255,255,.8)}
+
+/* the Library is a pull-out panel: it floats over the page instead of taking a column */
+@media (min-width:761px){.shell.withlib{grid-template-columns:288px minmax(0,1fr)}}
+.lib{position:fixed;right:0;top:56px;bottom:0;width:min(92vw,340px);z-index:30;box-shadow:-14px 0 36px rgba(0,0,0,.35);animation:libin .22s ease}
+.lib.out{transform:translateX(105%);transition:transform .18s ease}
+@keyframes libin{from{transform:translateX(100%)}to{transform:none}}
+.libhandle{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:20;writing-mode:vertical-rl;border:0;background:var(--accent);color:#fff;font-weight:600;font-size:13px;letter-spacing:.04em;padding:14px 7px;border-radius:10px 0 0 10px;cursor:pointer;box-shadow:-4px 0 14px rgba(0,0,0,.25)}
+.libhandle:hover{filter:brightness(1.1)}
+@media (max-width:760px){.libhandle{display:none}}

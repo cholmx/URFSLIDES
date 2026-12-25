@@ -10,7 +10,7 @@ const clientId = uid();
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
 
 const S = {
-  sel: new Set(), lib: { open: localStorage.getItem('wp_lib') !== '0' && innerWidth > 1150, tab: 'songs', q: {} },
+  sel: new Set(), lib: { open: localStorage.getItem('wp_lib2') === '1', tab: 'songs', q: {} },
   user: null, church: { name: 'My Church', defaultTheme: 'preset:midnight' }, outputs: [], songs: [], services: [], themes: [], fonts: [], media: [], translations: [], mix: { music: 1, video: 1 }, music: null, lastFadeOut: 3, videoPaused: false, prep: null, bibleAbbr: localStorage.getItem('wp_pref_bible') || 'WEB',
   svc: null, view: 'home', itemId: null, songQuery: '',
   live: { groupId: null, slideId: null, mode: 'slide' }, frozen: false, history: [], n: 0,
@@ -209,7 +209,7 @@ function renderAuth(mode) {
 }
 
 // the Library panel is a drawer: give the screen back when the window gets small
-addEventListener('resize', () => { if (S.lib.open && innerWidth < 1000 && document.querySelector('.shell')) { S.lib.open = false; localStorage.setItem('wp_lib', '0'); renderLib(); } if (document.querySelector('.shell')) { clearTimeout(window.__rz); window.__rz = setTimeout(() => { try { renderCenter(); refreshLive(); } catch { /* */ } }, 150); } });
+addEventListener('resize', () => { if (S.lib.open && innerWidth < 1000 && document.querySelector('.shell')) { S.lib.open = false; localStorage.setItem('wp_lib2', '0'); renderLib(); } if (document.querySelector('.shell')) { clearTimeout(window.__rz); window.__rz = setTimeout(() => { try { renderCenter(); refreshLive(); } catch { /* */ } }, 150); } });
 // ---------- main render ----------
 /** Small pop-up menu under a button; closes on any outside click. */
 function popMenu(anchor, entries, side) {
@@ -297,7 +297,7 @@ function renderSide() {
     h('div', { class: 'eyebrow', text: svc ? (fmtDay(svc.date) || 'Service') : 'Service' }),
     h('h3', { text: svc ? svc.title : 'No service open' })));
   const list = h('div', { class: 'items' }); wireLibDrop(list);
-  if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
+  if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services page (menu at the top left).' }));
   else {
     if (!svc.groups.length) list.append(h('div', { class: 'empty', text: 'Nothing in this service yet. Add a song, a sermon or announcements.' }));
     svc.groups.forEach((g, i) => {
@@ -854,7 +854,8 @@ function renderLib() {
   const shell = document.querySelector('.shell'); if (!shell) return;
   shell.classList.toggle('withlib', !!S.lib.open);
   if ($lib) { $lib.remove(); $lib = null; }
-  if (!S.lib.open) return;
+  shell.querySelector('.libhandle')?.remove();
+  if (!S.lib.open) { shell.append(h('button', { class: 'libhandle', title: 'Open the Library: songs, Bible verses, pictures and video', onclick: toggleLib }, 'Library')); return; }
   const tabBtn = (id, label) => h('button', { class: 'tab' + (S.lib.tab === id ? ' on' : ''), text: label, onclick: () => { S.lib.tab = id; renderLib(); } });
   const body = h('div', { class: 'libbody' });
   const hint = h('div', { class: 'sub libhint', text: S.svc ? 'Click + or drag into the service list.' : 'Open a service to add to it.' });
@@ -874,7 +875,7 @@ function renderLib() {
       const ql = q.toLowerCase();
       const hits = S.media.filter((m) => m.type !== 'audio' && (!ql || m.name.toLowerCase().includes(ql)));
       body.replaceChildren(...(hits.length ? [h('div', { class: 'libmedia' }, hits.map((m) => h('div', { class: 'libtile', draggable: true, title: mBase(m) + ' — click + or drag', ondragstart: (e) => libDrag(e, { kind: 'media', id: m.id }), ondblclick: () => addMediaToService(m) },
-        mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true }), h('button', { class: 'icon', text: '＋', title: 'Add to the service as its own item', onclick: (e) => { e.stopPropagation(); addMediaToService(m); } }), (S.view === 'item' && curGroup() && !['looping', 'countdown'].includes(curGroup().type)) ? h('button', { class: 'icon bgbtn', text: '🖼', title: 'Use as the background of this whole item', onclick: (e) => { e.stopPropagation(); setItemBackground(curGroup(), m); } }) : null, h('div', { class: 'l2', text: mBase(m) }))))] : [h('div', { class: 'empty', text: 'No pictures or videos yet — upload them on the Media tab.' })]));
+        mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true }), h('button', { class: 'icon', text: '＋', title: 'Add to the service as its own item', onclick: (e) => { e.stopPropagation(); addMediaToService(m); } }), (S.view === 'item' && curGroup() && !['looping', 'countdown'].includes(curGroup().type)) ? h('button', { class: 'icon bgbtn', text: '🖼', title: 'Use as the background of this whole item', onclick: (e) => { e.stopPropagation(); setItemBackground(curGroup(), m); } }) : null, h('div', { class: 'l2', text: mBase(m) }))))] : [h('div', { class: 'empty', text: 'No pictures or videos yet — upload them on the Media files page.' })]));
     } else {
       const my = ++seq; if (!q) { body.replaceChildren(h('div', { class: 'empty', text: 'Type a passage, like Romans 8:28-30 or Psalm 23.' })); return; }
       try {
@@ -891,7 +892,12 @@ function renderLib() {
     h('div', { class: 'libsearch' }, input, tsel), hint, body);
   shell.append($lib); fill();
 }
-function toggleLib() { S.lib.open = !S.lib.open; localStorage.setItem('wp_lib', S.lib.open ? '1' : '0'); renderLib(); }
+function toggleLib() {
+  const closing = S.lib.open && $lib;
+  S.lib.open = !S.lib.open; localStorage.setItem('wp_lib2', S.lib.open ? '1' : '0');
+  if (closing) { $lib.classList.add('out'); setTimeout(renderLib, 180); } else renderLib();
+}
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && S.lib.open && !document.querySelector('dialog[open], .popmenu, .navdrawer')) { const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) && t.value) return; toggleLib(); } });
 
 // ---------- service + group editing ----------
 async function openService(id, { quiet } = {}) {
@@ -1043,7 +1049,7 @@ async function addItemDialog() {
   if (!S.svc) return;
   const q = h('input', { type: 'search', placeholder: 'Search songs…' });
   const pick = h('div', { class: 'songpick' });
-  const fill = () => { const t = q.value.toLowerCase(); pick.replaceChildren(...S.songs.filter((s) => !t || s.title.toLowerCase().includes(t)).slice(0, 50).map((s) => h('div', { onclick: (e) => { e.target.closest('dialog').close(); addSongToService(s); } }, h('span', { text: s.title }), h('span', { class: 'sub', text: s.ccli })))); if (!pick.children.length) pick.append(h('div', { class: 'sub', text: S.songs.length ? 'No matches' : 'No songs in the library yet (Songs tab)' })); };
+  const fill = () => { const t = q.value.toLowerCase(); pick.replaceChildren(...S.songs.filter((s) => !t || s.title.toLowerCase().includes(t)).slice(0, 50).map((s) => h('div', { onclick: (e) => { e.target.closest('dialog').close(); addSongToService(s); } }, h('span', { text: s.title }), h('span', { class: 'sub', text: s.ccli })))); if (!pick.children.length) pick.append(h('div', { class: 'sub', text: S.songs.length ? 'No matches' : 'No songs in the library yet (Songs page)' })); };
   q.addEventListener('input', fill); fill();
   const choice = (type, intro) => h('button', { class: 'btn choice', onclick: (e) => {
     e.target.closest('dialog').close();
@@ -2347,7 +2353,7 @@ const MANUAL = ['Projector / screens are on and showing the output', 'Sound chec
 async function runChecks() {
   const out = []; const add = (status, title, detail, fix) => out.push({ status, title, detail, fix });
   const svc = S.svc;
-  if (!svc) return [{ status: 'warn', title: 'No service open', detail: 'Open a service from the Services tab first.' }];
+  if (!svc) return [{ status: 'warn', title: 'No service open', detail: 'Open a service from the Services page first.' }];
   // songs that no longer match the library
   const stale = svc.groups.filter((g) => g.type === 'song' && g.songId && S.songs.some((x) => x.id === g.songId && slidesSig(songSlides(x)) !== slidesSig(g.slides)));
   if (stale.length) add('warn', `${stale.length} song${stale.length > 1 ? 's differ' : ' differs'} from the library`, stale.map(itemName).join(', ') + ' — edited here, or the library changed since it was added.', { label: 'Use library', run: async () => {
