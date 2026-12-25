@@ -794,6 +794,13 @@ function setItemBackground(g, m) {
   toast(`Background set for “${g.title || 'this item'}”`);
 }
 /** The middle of the screen takes drops too: songs and verses are added to the end of the playlist; on a song's page a picture or video becomes the background of the whole song. */
+/** A picture or video dropped on a looping item joins its loop as one more slide. */
+function addToLoop(g, m, after) {
+  if (m.type === 'audio') return toast('Music is added from an item’s Music button.');
+  const sl = { id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: mBase(m), fit: 'contain', loop: false, mute: false } };
+  const i = after ? g.slides.findIndex((x) => x.id === after) : -1; if (i >= 0) g.slides.splice(i + 1, 0, sl); else g.slides.push(sl);
+  touch(); renderCenter(); renderSide(); toast(`Added “${mBase(m)}” to the loop`);
+}
 function setSlideBackground(g, s, m) {
   const isVid = /\.(mp4|webm)$/i.test(m.file), isImg = /\.(jpe?g|png|gif|webp)$/i.test(m.file);
   if (!isVid && !isImg) return toast(m.type === 'audio' ? 'That is music, not a picture or video.' : 'Use a picture, or an MP4 or WebM video.');
@@ -805,18 +812,20 @@ function setSlideBackground(g, s, m) {
 function wireMainDrop(el) {
   // a picture or video dropped on a slide becomes that slide's background; dropped elsewhere on the page, the whole item's
   const bgTarget = () => { const g = S.view === 'item' && curGroup(); return g && !['looping', 'countdown'].includes(g.type) && !g.slides.every((x) => x.media) ? g : null; };
+  const loopTarget = () => { const g = S.view === 'item' && curGroup(); return g && g.type === 'looping' ? g : null; };
   const cardOf = (e) => { const c = e.target.closest && e.target.closest('.slide[data-id]'); return c ? c : null; };
   const clearOver = () => { el.classList.remove('bgover'); el.querySelectorAll('.slide.bgover').forEach((x) => x.classList.remove('bgover')); };
   el.addEventListener('dragover', (e) => {
     if (!S.svc || !e.dataTransfer.types.includes(LIB_MIME)) return; e.preventDefault(); clearOver();
-    const c = libDragKind === 'media' && bgTarget() ? cardOf(e) : null; if (c) c.classList.add('bgover'); else el.classList.add('bgover');
+    const c = libDragKind === 'media' && (bgTarget() || loopTarget()) ? cardOf(e) : null; if (c) c.classList.add('bgover'); else el.classList.add('bgover');
   });
   el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) clearOver(); });
   el.addEventListener('drop', (e) => {
     const card = cardOf(e); clearOver(); const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return; e.preventDefault();
     try {
-      const data = JSON.parse(raw), g = bgTarget();
-      if (data.kind === 'media' && g) { const m = S.media.find((x) => x.id === data.id); const s = card && g.slides.find((x) => x.id === card.dataset.id); if (m && s && !s.media) setSlideBackground(g, s, m); else if (m) setItemBackground(g, m); }
+      const data = JSON.parse(raw), g = bgTarget(), lg = loopTarget();
+      if (data.kind === 'media' && lg) { const m = S.media.find((x) => x.id === data.id); if (m) addToLoop(lg, m, card && card.dataset.id); }
+      else if (data.kind === 'media' && g) { const m = S.media.find((x) => x.id === data.id); const s = card && g.slides.find((x) => x.id === card.dataset.id); if (m && s && !s.media) setSlideBackground(g, s, m); else if (m) setItemBackground(g, m); }
       else dropToService(data, S.svc.groups.length);
     } catch { /* ignore a bad drop */ }
   });
@@ -834,7 +843,7 @@ function libDropIndex(list, e) {
 function wireLibDrop(list) {
   const clear = () => list.querySelectorAll('.libover,.bgover').forEach((x) => x.classList.remove('libover', 'bgover'));
   // a picture or video dropped ON an item becomes that item's background; dropped between items or below them it is added as its own item
-  const onItem = (e) => { if (libDragKind !== 'media') return null; const el = e.target.closest && e.target.closest('.item[data-id]'); const g = el && S.svc && S.svc.groups.find((x) => x.id === el.dataset.id); return g && !['looping', 'countdown'].includes(g.type) ? { el, g } : null; };
+  const onItem = (e) => { if (libDragKind !== 'media') return null; const el = e.target.closest && e.target.closest('.item[data-id]'); const g = el && S.svc && S.svc.groups.find((x) => x.id === el.dataset.id); return g && g.type !== 'countdown' ? { el, g } : null; };
   list.addEventListener('dragover', (e) => {
     if (!e.dataTransfer.types.includes(LIB_MIME) || !S.svc) return;
     e.preventDefault(); clear();
@@ -846,7 +855,7 @@ function wireLibDrop(list) {
   list.addEventListener('drop', (e) => {
     const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return;
     e.preventDefault(); const hit = onItem(e), i = libDropIndex(list, e); clear();
-    try { const data = JSON.parse(raw); if (hit && data.kind === 'media') { const m = S.media.find((x) => x.id === data.id); if (m) return setItemBackground(hit.g, m); } dropToService(data, i); } catch { /* ignore a bad drop */ }
+    try { const data = JSON.parse(raw); if (hit && data.kind === 'media') { const m = S.media.find((x) => x.id === data.id); if (m) return hit.g.type === 'looping' ? addToLoop(hit.g, m) : setItemBackground(hit.g, m); } dropToService(data, i); } catch { /* ignore a bad drop */ }
   });
 }
 let $lib = null;
@@ -875,7 +884,7 @@ function renderLib() {
       const ql = q.toLowerCase();
       const hits = S.media.filter((m) => m.type !== 'audio' && (!ql || m.name.toLowerCase().includes(ql)));
       body.replaceChildren(...(hits.length ? [h('div', { class: 'libmedia' }, hits.map((m) => h('div', { class: 'libtile', draggable: true, title: mBase(m) + ' — click + or drag', ondragstart: (e) => libDrag(e, { kind: 'media', id: m.id }), ondblclick: () => addMediaToService(m) },
-        mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true }), h('button', { class: 'icon', text: '＋', title: 'Add to the service as its own item', onclick: (e) => { e.stopPropagation(); addMediaToService(m); } }), (S.view === 'item' && curGroup() && !['looping', 'countdown'].includes(curGroup().type)) ? h('button', { class: 'icon bgbtn', text: '🖼', title: 'Use as the background of this whole item', onclick: (e) => { e.stopPropagation(); setItemBackground(curGroup(), m); } }) : null, h('div', { class: 'l2', text: mBase(m) }))))] : [h('div', { class: 'empty', text: 'No pictures or videos yet — upload them on the Media files page.' })]));
+        mediaThumb({ file: m.file, type: m.type, fit: 'cover' }, { bare: true }), h('button', { class: 'icon', text: '＋', title: 'Add to the service as its own item', onclick: (e) => { e.stopPropagation(); addMediaToService(m); } }), (S.view === 'item' && curGroup() && !['looping', 'countdown'].includes(curGroup().type)) ? h('button', { class: 'icon bgbtn', text: '🖼', title: 'Use as the background of this whole item', onclick: (e) => { e.stopPropagation(); setItemBackground(curGroup(), m); } }) : (S.view === 'item' && curGroup() && curGroup().type === 'looping' ? h('button', { class: 'icon bgbtn', text: '↻', title: 'Add to this loop', onclick: (e) => { e.stopPropagation(); addToLoop(curGroup(), m); } }) : null), h('div', { class: 'l2', text: mBase(m) }))))] : [h('div', { class: 'empty', text: 'No pictures or videos yet — upload them on the Media files page.' })]));
     } else {
       const my = ++seq; if (!q) { body.replaceChildren(h('div', { class: 'empty', text: 'Type a passage, like Romans 8:28-30 or Psalm 23.' })); return; }
       try {
