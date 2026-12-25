@@ -1432,9 +1432,9 @@ function undoLive() { const p = S.history.pop(); if (p && groupById(p.groupId)) 
 function toggleMode(m) { if (S.frozen) return toast('Output is frozen'); S.live.mode = S.live.mode === m ? 'slide' : m; publish(); refreshLive(); }
 function toggleFreeze() { S.frozen = !S.frozen; if (!S.frozen) publish(); refreshLive(); }
 
-/** A slide plus the words of its item's other slides when they should share one text size (songs). */
+/** A slide plus the words of its item's other slides when they should share one text size (songs and sermons). */
 function withSiblings(group, slide) {
-  if (!slide || !group || group.type !== 'song' || slide.media) return slide;
+  if (!slide || !group || !['song', 'sermon'].includes(group.type) || slide.media) return slide;
   const others = group.slides.filter((x) => x.id !== slide.id && x.text && !x.media).slice(0, 40).map((x) => x.text);
   return others.length ? { ...slide, fitWith: others } : slide;
 }
