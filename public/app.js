@@ -1847,7 +1847,7 @@ const fmtSize = (n) => (n > 1e8 ? (n / 1e9).toFixed(2) + ' GB' : n > 1e5 ? (n / 
 function mediaThumb(m, { bare } = {}) {
   const wrap = h('div', { class: 'mthumb' + (bare ? ' bare' : '') });
   wrap.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain';
-  if (m.type === 'video') { const v = h('video', { src: mediaUrl(m.file) + '#t=0.1', preload: 'metadata', muted: true }); v.muted = true; v.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain'; wrap.append(v, !bare && h('span', { class: 'vbadge' }, icon('play'))); }
+  if (m.type === 'video') { const v = h('video', { src: mediaUrl(m.file) + '#t=0.1', preload: 'metadata', muted: true }); v.muted = true; v.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain'; wrap.append(...[v, !bare && h('span', { class: 'vbadge' }, icon('play'))].filter(Boolean)); }
   else { const i = h('img', { src: mediaUrl(m.file), alt: '', loading: 'lazy' }); i.style.objectFit = m.fit === 'cover' ? 'cover' : 'contain'; wrap.append(i); }
   return wrap;
 }
