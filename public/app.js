@@ -140,6 +140,8 @@ function resolveTheme(g, s) {
   const out = s && s.look && Object.keys(s.look).length ? { ...withGroup, ...s.look } : withGroup;
   return s && validRect(s.box) ? { ...out, rect: s.box } : out; // an item's own text size beats its theme's (a slide's own beats both)
 }
+/** 2026-12-27 → Sun, Dec 27, 2026 */
+const fmtDay = (d) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d || ''); return m ? new Date(+m[1], +m[2] - 1, +m[3]).toLocaleDateString([], { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : (d || ''); };
 const fmtDate = (s) => (s ? new Date(s.replace(' ', 'T') + (s.includes('T') || s.endsWith('Z') ? '' : 'Z')).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : '');
 
 // ---------- boot ----------
@@ -224,8 +226,10 @@ let $side, $main, $foot, $status, $liveWrap;
 function renderMain() {
   const tab = (id, label) => h('button', { class: 'tab' + ((S.view === id) || (id === 'home' && S.view === 'item') ? ' on' : ''), text: label, onclick: () => { S.view = id; renderMain(); } });
   const shell = h('div', { class: 'shell' },
-    (() => { $side = h('div', { class: 'side' }); return $side; })(),
+    (() => { $side = h('div', { class: 'side' }); $side.addEventListener('click', (e) => { if (e.target.closest('.item, .additem')) closeSide(); }); return $side; })(),
+    h('div', { class: 'sidescrim', onclick: () => closeSide() }),
     h('div', { class: 'topbar' },
+      h('button', { class: 'btn small mbtn', title: 'Show the service list and screen controls', 'aria-label': 'Service and screen controls', onclick: () => document.querySelector('.shell').classList.toggle('sideopen') }, icon('list'), h('span', { text: 'Service' })),
       h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('media', 'Media files'), tab('themes', 'Themes')),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
@@ -235,11 +239,13 @@ function renderMain() {
       h('button', { class: 'btn small', title: 'Displays — projector, stage screen, stream overlay', onclick: showDisplays }, icon('display'), h('span', { class: 'lb', text: 'Displays' })),
       h('button', { class: 'btn small', title: 'Account and settings (appearance, team, shortcuts)', onclick: showAccount }, h('span', { class: 'acctname', text: S.user.name }), ' ▾')),
     (() => { $main = h('div', { class: 'main' }); wireMainDrop($main); return $main; })(),
-    (() => { $foot = h('div', { class: 'foot' }); return $foot; })());
+    (() => { $foot = h('div', { class: 'foot' }); return $foot; })(),
+    h('div', { class: 'mbar' }, h('button', { class: 'btn', text: '◀  Previous', onclick: () => step(-1) }), h('button', { class: 'btn primary', text: 'Next  ▶', onclick: () => step(1) })));
   root.replaceChildren(shell);
   renderSide(); renderCenter(); renderFoot(); renderLib(); updateStatus(); refreshLive();
 }
 
+const closeSide = () => { const s = document.querySelector('.shell'); if (s) s.classList.remove('sideopen'); };
 function updateStatus() {
   const p = document.getElementById('wspill'); if (!p) return;
   const dot = p.firstChild, txt = p.lastChild;
@@ -263,11 +269,12 @@ function renderFoot() {
 function renderSide() {
   const svc = S.svc;
   const head = h('div', {}, h('div', { class: 'brand' }, h('span', { class: 'mark' }, icon('play')), 'Presenter'), h('div', { class: 'svc-head' },
-    h('div', { class: 'eyebrow', text: svc ? (svc.date || 'Service') : 'Service' }),
+    h('div', { class: 'eyebrow', text: svc ? (fmtDay(svc.date) || 'Service') : 'Service' }),
     h('h3', { text: svc ? svc.title : 'No service open' })));
   const list = h('div', { class: 'items' }); wireLibDrop(list);
   if (!svc) list.append(h('div', { class: 'empty', text: 'Open or create a service from the Services tab.' }));
   else {
+    if (!svc.groups.length) list.append(h('div', { class: 'empty', text: 'Nothing in this service yet. Add a song, a sermon or announcements.' }));
     svc.groups.forEach((g, i) => {
       const t = GROUP_TYPES[g.type];
       const el = h('div', { class: 'item' + (S.itemId === g.id && S.view === 'item' ? ' sel' : '') + (S.live.groupId === g.id && S.live.mode === 'slide' ? ' liveitem' : ''), draggable: true, dataset: { id: g.id },
@@ -379,7 +386,7 @@ function nextServiceCard() {
   const today = new Date().toISOString().slice(0, 10);
   const sorted = [...S.services].sort((x, y) => (x.date || '').localeCompare(y.date || ''));
   const s = sorted.find((x) => x.date >= today) || sorted[sorted.length - 1]; if (!s) return null;
-  return h('div', { class: 'card nextsvc' }, h('div', {}, h('div', { class: 'sub', text: s.date >= today ? 'Next service' : 'Most recent service' }), h('h3', { text: s.title }), h('div', { class: 'sub', text: [s.date, fmtClock(s.time) !== '—' ? fmtClock(s.time) : ''].filter(Boolean).join(' · ') })),
+  return h('div', { class: 'card nextsvc' }, h('div', {}, h('div', { class: 'sub', text: s.date >= today ? 'Next service' : 'Most recent service' }), h('h3', { text: s.title }), h('div', { class: 'sub', text: [fmtDay(s.date), fmtClock(s.time) !== '—' ? fmtClock(s.time) : ''].filter(Boolean).join(' · ') })),
     h('button', { class: 'btn primary', text: 'Open service', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } }));
 }
 function renderHome() {
@@ -389,6 +396,7 @@ function renderHome() {
     banner,
     !S.services.length ? gettingStarted() : null,
     S.services.length && !S.svc ? nextServiceCard() : null,
+    S.svc && !S.svc.groups.length ? h('div', { class: 'card nextsvc' }, h('div', {}, h('h3', { text: `“${S.svc.title}” is open and empty` }), h('div', { class: 'sub', text: 'Add the first thing for the service: a song, a sermon, announcements…' })), h('button', { class: 'btn primary', text: 'Add the first item', onclick: addItemDialog })) : null,
     null && h('div', { class: 'card qs' }, h('h3', { text: 'Quick Start' }), h('div', { class: 'tiles' },
       tile('＋', 'New Service', newServiceDialog),
       tile('♪', 'Songs', () => { S.view = 'songs'; renderMain(); }),
@@ -399,7 +407,7 @@ function renderHome() {
     S.services.length ? h('table', { class: 'list' },
       h('thead', {}, h('tr', {}, ['Date', 'Time', 'Name', 'Last modified', '', '', '', ''].map((t) => h('th', { text: t })))),
       h('tbody', {}, S.services.map((s) => h('tr', { class: 'row', onclick: async () => { await openService(s.id); S.view = 'item'; S.itemId = S.svc.groups[0] && S.svc.groups[0].id; if (!S.itemId) S.view = 'home'; renderMain(); } },
-        h('td', { text: s.date || '—' }), h('td', { text: fmtClock(s.time) }), h('td', {}, h('b', { text: s.title }), S.svc && S.svc.id === s.id && h('span', { class: 'sub', text: '  (open)' })),
+        h('td', { text: fmtDay(s.date) || '—' }), h('td', { text: fmtClock(s.time) }), h('td', {}, h('b', { text: s.title }), S.svc && S.svc.id === s.id && h('span', { class: 'sub', text: '  (open)' })),
         h('td', { class: 'sub', text: fmtDate(s.updatedAt) }),
         h('td', {}, h('button', { class: 'btn small', title: 'Change the name, date or start time', text: 'Edit', onclick: (e) => { e.stopPropagation(); editServiceDetails(s); } })),
         h('td', {}, h('button', { class: 'icon', title: 'Print the order of service', text: '🖨', onclick: (e) => { e.stopPropagation(); printOrder(s); } })),
@@ -811,7 +819,7 @@ function renderLib() {
     if (S.lib.tab === 'songs') {
       const ql = q.toLowerCase();
       const hits = S.songs.filter((s) => !ql || s.title.toLowerCase().includes(ql) || s.lyrics.toLowerCase().includes(ql)).slice(0, 120);
-      body.replaceChildren(...(hits.length ? hits.map((s) => row(s.title, s.author || (s.ccli ? 'CCLI ' + s.ccli : ''), { kind: 'song', id: s.id }, () => addSongToService(s))) : [h('div', { class: 'empty', text: S.songs.length ? 'No matches.' : 'No songs yet — add some on the Songs tab.' })]));
+      body.replaceChildren(...(hits.length ? hits.map((s) => row(s.title, s.author || (s.ccli ? 'CCLI ' + s.ccli : ''), { kind: 'song', id: s.id }, () => addSongToService(s))) : [h('div', { class: 'empty' }, S.songs.length ? 'No matches.' : [h('div', { text: 'No songs yet.' }), h('button', { class: 'btn small primary', style: 'margin-top:10px', text: 'Add your first song', onclick: () => { S.view = 'songs'; renderMain(); } })])]));
     } else if (S.lib.tab === 'media') {
       const ql = q.toLowerCase();
       const hits = S.media.filter((m) => m.type !== 'audio' && (!ql || m.name.toLowerCase().includes(ql)));

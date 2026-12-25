@@ -485,3 +485,23 @@ input[type=number]{width:100px}
 .chipbtn .n{font-size:11px;opacity:.7}
 
 .slide.bgover .thumb{box-shadow:0 0 0 3px var(--accent)}
+
+/* phones and small windows: one column; the service list and screen controls slide in from the left */
+.topbar .mbtn,.sidescrim,.mbar{display:none}
+@media (max-width:760px){
+  .shell,.shell.withlib{grid-template-columns:minmax(0,1fr);grid-template-rows:56px minmax(0,1fr) auto}
+  .topbar{grid-column:1}.main{grid-column:1;padding:16px 14px 88px}.foot{grid-column:1;grid-row:3;display:none}
+  .side{position:fixed;left:0;top:0;bottom:0;width:min(88vw,330px);z-index:60;transform:translateX(-102%);transition:transform .22s ease;box-shadow:12px 0 40px rgba(0,0,0,.35);overflow-y:auto}
+  .shell.sideopen .side{transform:none}
+  .shell.sideopen .sidescrim{display:block;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:55}
+  .topbar .mbtn{display:inline-flex;align-items:center;gap:6px}.mbtn svg{width:16px;height:16px}
+  .mbar{display:flex;gap:10px;position:fixed;left:0;right:0;bottom:0;z-index:40;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--bar);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);border-top:1px solid var(--line)}
+  .mbar .btn{flex:1;padding:12px}
+  .shell.sideopen .mbar{display:none}
+  .topbar .searchpill,.topbar #wspill{display:none}
+  table.list th:nth-child(2),table.list td:nth-child(2),table.list th:nth-child(4),table.list td:nth-child(4){display:none}
+  table.list th:nth-child(6),table.list td:nth-child(6),table.list th:nth-child(7),table.list td:nth-child(7){display:none}
+  .view-head{flex-wrap:wrap;gap:8px}
+  .lib{top:56px;width:min(92vw,340px)}
+  .card.nextsvc{flex-wrap:wrap;gap:10px}
+}
