@@ -503,8 +503,7 @@ input[type=number]{width:100px}
   table.list th:nth-child(6),table.list td:nth-child(6),table.list th:nth-child(7),table.list td:nth-child(7){display:none}
   .view-head{flex-wrap:wrap;gap:8px}
   /* on a phone you only click through the service: no settings, editing or library */
-  .topbar>*:not(.mbtn):not(.seg){display:none!important}
-  .topbar .seg .tab:not(:first-child){display:none}
+  .topbar>*:not(.mbtn):not(.navbtn):not(.spacer){display:none!important}
   .lib,.noph,.itembar,.selbar,.slide.add,.slide .sh .icon,.slide .editdot,.view-head .btn,.emptyitem .row,.gs,.side .additem,.side .item .icon,.side .audio,.side .svc-tools,.mbar+*{display:none!important}
   table.list th:nth-child(n+5),table.list td:nth-child(n+5){display:none}
   table.list tr.row{cursor:pointer}
@@ -526,3 +525,11 @@ input[type=number]{width:100px}
 }
 
 @media (max-width:1600px){.pill.problem span:last-child{display:inline}.pill.problem{padding:4px 10px}}
+
+.navbtn{display:inline-flex;align-items:center;gap:7px;font-weight:600}.navbtn svg{width:15px;height:15px}
+.navscrim{position:fixed;inset:0;background:rgba(0,0,0,.4);z-index:70;opacity:0;transition:opacity .2s}.navscrim.on{opacity:1}
+.navdrawer{position:fixed;left:0;top:0;bottom:0;width:min(86vw,300px);z-index:71;background:var(--side);backdrop-filter:saturate(180%) blur(28px);-webkit-backdrop-filter:saturate(180%) blur(28px);border-right:1px solid var(--line);box-shadow:12px 0 40px rgba(0,0,0,.35);transform:translateX(-102%);transition:transform .22s ease;padding:18px 14px;display:flex;flex-direction:column;gap:6px}
+.navdrawer.on{transform:none}
+.navdrawer .brand{padding:0 6px 14px}
+.navitem{display:flex;flex-direction:column;align-items:flex-start;gap:2px;text-align:left;border:0;background:none;color:var(--text);padding:12px 14px;border-radius:12px;font-size:16px;cursor:pointer}
+.navitem:hover{background:var(--fill)}.navitem.on{background:var(--accent);color:#fff}.navitem.on .sub{color:rgba(255,255,255,.8)}

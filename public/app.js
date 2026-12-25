@@ -229,6 +229,25 @@ const toolsMenu = (anchor) => popMenu(anchor, [
 ]);
 
 let $side, $main, $foot, $status, $liveWrap;
+const NAV = [['home', 'Services', 'Your services and the order of each one'], ['songs', 'Songs', 'Your song library'], ['media', 'Media files', 'Pictures, videos and music'], ['themes', 'Themes', 'How the words look']];
+const NAV_LABEL = { home: 'Services', item: 'Services', songs: 'Songs', media: 'Media files', themes: 'Themes' };
+/** The page menu: slides out from the left over everything. */
+function openNav() {
+  if (document.querySelector('.navdrawer')) return closeNav();
+  const go = (id) => { closeNav(); S.view = id; renderMain(); };
+  const cur = S.view === 'item' ? 'home' : S.view;
+  const scrim = h('div', { class: 'navscrim', onclick: closeNav });
+  const drawer = h('nav', { class: 'navdrawer', 'aria-label': 'Pages' }, h('div', { class: 'brand' }, h('span', { class: 'mark' }, icon('play')), 'Presenter'),
+    ...NAV.map(([id, label, sub]) => h('button', { class: 'navitem' + (cur === id ? ' on' : ''), onclick: () => go(id) }, h('b', { text: label }), h('span', { class: 'sub', text: sub }))));
+  document.body.append(scrim, drawer);
+  requestAnimationFrame(() => { scrim.classList.add('on'); drawer.classList.add('on'); });
+  document.addEventListener('keydown', navEsc);
+}
+function navEsc(e) { if (e.key === 'Escape') closeNav(); }
+function closeNav() {
+  document.removeEventListener('keydown', navEsc);
+  document.querySelectorAll('.navscrim,.navdrawer').forEach((el) => { el.classList.remove('on'); setTimeout(() => el.remove(), 220); });
+}
 function renderMain() {
   const tab = (id, label) => h('button', { class: 'tab' + ((S.view === id) || (id === 'home' && S.view === 'item') ? ' on' : ''), text: label, onclick: () => { S.view = id; renderMain(); } });
   const shell = h('div', { class: 'shell' },
@@ -236,7 +255,7 @@ function renderMain() {
     h('div', { class: 'sidescrim', onclick: () => closeSide() }),
     h('div', { class: 'topbar' },
       h('button', { class: 'btn small mbtn', title: 'Show the service list and screen controls', 'aria-label': 'Service and screen controls', onclick: () => document.querySelector('.shell').classList.toggle('sideopen') }, icon('list'), h('span', { text: 'Service' })),
-      h('div', { class: 'seg' }, tab('home', 'Services'), tab('songs', 'Songs'), tab('media', 'Media files'), tab('themes', 'Themes')),
+      h('button', { class: 'btn small navbtn', id: 'navbtn', title: 'Go to Services, Songs, Media files or Themes', 'aria-haspopup': 'true', onclick: openNav }, icon('list'), h('span', { id: 'navlabel', text: NAV_LABEL[S.view] || 'Services' }), ' ▾'),
       h('div', { class: 'spacer' }),
       h('span', { class: 'pill', id: 'wspill' }, h('span', { class: 'dot' }), h('span', { text: '' })),
       h('button', { class: 'btn small' + (S.lib.open ? ' on' : ''), title: 'Songs, Bible verses and media you can add to your service', onclick: toggleLib }, icon('plus'), h('span', { class: 'lb', text: 'Library' })),
@@ -332,6 +351,7 @@ function sortable(el, container, onMove) {
 /** Phones only run a service: no songs, media or theme pages there. */
 const onPhone = () => window.matchMedia('(max-width:760px)').matches;
 function renderCenter() {
+  const nl = document.getElementById('navlabel'); if (nl) nl.textContent = NAV_LABEL[S.view] || 'Services';
   if (onPhone() && ['songs', 'media', 'themes'].includes(S.view)) S.view = 'home';
   if (S.view === 'songs') return renderSongs();
   if (S.view === 'themes') return renderThemes();
