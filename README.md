@@ -114,10 +114,18 @@ The app now has a second backend. With a Supabase project connected it runs as a
 
 **Set up**
 1. In Bolt, connect the project to Supabase (Bolt Database). Bolt provides `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-2. Run the migrations in `supabase/migrations/`, in order (`…foundation.sql`, `…outputs.sql`, `…media_fonts.sql`, then `…bible_imports.sql`).
+2. Run the migrations in `supabase/migrations/`, in order (`…foundation.sql`, `…outputs.sql`, `…media_fonts.sql`, then `…bible_imports.sql`, then `…service_time.sql`).
 3. In Supabase → Authentication, turn **off** "Confirm email" (otherwise new people must click an email link before they can sign in).
 4. Publish. Bolt runs `npm run build`, which writes the site to `dist/`.
 5. Open the site. The first person to sign up becomes the administrator. After that, only invited emails can sign up (Team → Invite, then they choose "I was invited — create my account").
+
+**Updating a site that is already running on Bolt**
+1. In Bolt, pull the latest `main` from GitHub (cholmx/urfslides).
+2. If a new file has appeared in `supabase/migrations/` since you last looked, run it in Supabase → SQL Editor. The latest is `20260105000000_service_time.sql` (adds the service time). Running one twice is harmless to existing data; skip any you have already run.
+3. Publish again. Bolt rebuilds `dist/`, which now includes the PDF reader in `vendor/pdfjs`.
+4. On every computer that uses the app, hard-refresh (Ctrl+Shift+R, or Cmd+Shift+R on a Mac), because the page is cached for offline use. Then close and reopen the projector, stream and stage windows so they load the new version.
+
+No database change was needed for media folders, the movable text box, the stream overlay font and colour, or PDF / picture-folder import.
 
 **Moved so far:** sign-in and team, songs (including bulk import), services with version history and conflict merging, templates, themes, church settings, **output screens (projector, stream overlay, stage monitor), live sync, and the phone remote**.
 **Also moved:** the media library (pictures, video, music) and imported Google fonts. Files are kept in two public Supabase Storage buckets, `media` and `fonts`, under unguessable names (so the projector pages need no login). Uploads are limited by your Supabase plan: the free plan allows 50 MB per file; raise it under Supabase → Storage → Settings for bigger videos.
