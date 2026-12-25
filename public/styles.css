@@ -59,9 +59,8 @@ svg.i.solid{fill:currentColor;stroke:none}
 :root[data-theme=light] .tab.on{background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.15)}
 
 /* buttons */
-.btn{background:var(--fill);border:0;padding:7px 14px;border-radius:9px;font-weight:500;transition:background .15s,transform .05s}
+.btn{background:var(--fill);border:0;padding:7px 14px;border-radius:9px;font-weight:500;transition:background .15s}
 .btn:hover{background:var(--fill2)}
-.btn:active{transform:scale(.98)}
 .btn.primary{background:var(--accent);color:#fff}
 .btn.primary:hover{background:var(--accent-press)}
 .btn.danger{color:var(--danger)}
@@ -124,8 +123,8 @@ svg.i.solid{fill:currentColor;stroke:none}
 .qs{padding:20px 22px}
 .qs h3{margin:0 0 14px;font-size:13px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--faint)}
 .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px}
-.tile{background:var(--card2);border:0;border-radius:12px;padding:20px 10px 16px;text-align:center;font-weight:500;transition:transform .12s,background .15s}
-.tile:hover{background:var(--fill2);transform:translateY(-1px)}
+.tile{background:var(--card2);border:0;border-radius:12px;padding:20px 10px 16px;text-align:center;font-weight:500;transition:background .15s}
+.tile:hover{background:var(--fill2)}
 .tile .big{display:grid;place-items:center;margin-bottom:10px;color:var(--accent)}
 .tile .big svg{width:30px;height:30px;stroke-width:1.5}
 h3.section{margin:34px 0 10px;font-size:22px;font-weight:700;letter-spacing:-.02em}
@@ -142,8 +141,7 @@ table.list tr.row:hover{background:var(--fill);cursor:pointer}
 .slide .sh .lab{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:3px 4px}
 .slide .sh .icon{opacity:0;padding:3px}
 .slide:hover .sh .icon{opacity:.8}
-.slide .thumb{position:relative;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line),0 4px 14px rgba(0,0,0,.25);transition:transform .15s,box-shadow .15s}
-.slide:hover .thumb{transform:translateY(-1px)}
+.slide .thumb{position:relative;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line),0 4px 14px rgba(0,0,0,.25);transition:box-shadow .15s}
 .slide.live .thumb{box-shadow:0 0 0 3px var(--ring,var(--accent)),0 8px 24px rgba(0,0,0,.4)}
 .slide .thumb .box{width:90%;height:78%;display:flex;align-items:center;justify-content:center}
 .slide .thumb .txt{white-space:pre-wrap;text-align:center;line-height:1.2;font-weight:600;overflow-wrap:normal;max-width:100%}
@@ -162,7 +160,7 @@ dialog{background:var(--side);backdrop-filter:saturate(180%) blur(40px);-webkit-
 @media (prefers-color-scheme: light){:root:not([data-theme=dark]) dialog{background:rgba(255,255,255,.88)}}
 :root[data-theme=light] dialog{background:rgba(255,255,255,.88)}
 dialog::backdrop{background:rgba(0,0,0,.35);backdrop-filter:blur(3px);animation:fade .2s}
-@keyframes pop{from{opacity:0;transform:scale(.96) translateY(6px)}to{opacity:1;transform:none}}
+@keyframes pop{from{opacity:0}to{opacity:1}}
 @keyframes fade{from{opacity:0}to{opacity:1}}
 .dlg-h{padding:20px 24px 4px;font-weight:700;font-size:19px;letter-spacing:-.02em}
 .dlg-b{padding:14px 24px 18px;display:flex;flex-direction:column;gap:14px;max-height:70vh;overflow:auto}

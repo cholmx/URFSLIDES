@@ -522,7 +522,7 @@ function slideCard(g, s, i) {
   if (win) { card.querySelector('.thumb').append(h('span', { class: 'win', text: win })); if (!slideActive(s)) card.classList.add('inactive'); }
   if (S.live.slideId === s.id && S.live.mode !== undefined) card.classList.toggle('live', true);
   if (S.sel.has(s.id)) card.classList.add('picked');
-  const th = card.querySelector('.thumb'); th._slide = !s.text && !s.media && g.type === 'countdown' ? { ...s, text: '10:00' } : s;
+  const th = card.querySelector('.thumb'); th._slide = !s.text && !s.media && g.type === 'countdown' ? { ...s, text: '10:00' } : withSiblings(g, s);
   if (s.media) th.style.background = '#000'; else applyTheme(th, th.querySelector('.box'), th.querySelector('.txt'), resolveTheme(g, s));
   card.dataset.kindcolor = color;
   sortable(card, card.parentNode || document.body, (from, to) => {
@@ -1432,11 +1432,17 @@ function undoLive() { const p = S.history.pop(); if (p && groupById(p.groupId)) 
 function toggleMode(m) { if (S.frozen) return toast('Output is frozen'); S.live.mode = S.live.mode === m ? 'slide' : m; publish(); refreshLive(); }
 function toggleFreeze() { S.frozen = !S.frozen; if (!S.frozen) publish(); refreshLive(); }
 
+/** A slide plus the words of its item's other slides when they should share one text size (songs). */
+function withSiblings(group, slide) {
+  if (!slide || !group || group.type !== 'song' || slide.media) return slide;
+  const others = group.slides.filter((x) => x.id !== slide.id && x.text && !x.media).slice(0, 40).map((x) => x.text);
+  return others.length ? { ...slide, fitWith: others } : slide;
+}
 function payload() {
   const cur = currentRef(); const flat = S.svc ? flattenService(S.svc.groups) : [];
   const idx = flat.findIndex((x) => cur && x.slide.id === cur.slide.id); const nxt = idx >= 0 ? flat[idx + 1] : null;
   return { by: clientId, n: ++S.n, mode: S.live.mode, church: S.church.name, theme: resolveTheme(cur && cur.group, cur && cur.slide),
-    slide: cur ? { text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', cue: cur.slide.cue || '', media: cur.slide.media || null, size: cur.slide.size || 0 } : null,
+    slide: cur ? { fitWith: withSiblings(cur.group, cur.slide).fitWith, text: cur.slide.text, kind: cur.slide.kind, label: cur.slide.label, ref: cur.slide.ref || '', cue: cur.slide.cue || '', media: cur.slide.media || null, size: cur.slide.size || 0 } : null,
     next: nxt ? { text: nxt.slide.text || (nxt.slide.media ? (nxt.slide.media.name || 'Media') : '') } : null,
     music: S.music ? { file: S.music.file, name: S.music.name || '', volume: S.music.volume, fadeIn: S.music.fadeIn, fadeOut: S.music.fadeOut } : null, musicFadeOut: S.lastFadeOut, mix: S.mix,
     alert: S.alert ? { text: S.alert } : null,
@@ -1502,7 +1508,7 @@ function refreshLive() {
   if (m) { if (holder.dataset.file !== m.file) { holder.replaceChildren(mediaThumb(m, { bare: true })); holder.dataset.file = m.file; } holder.style.display = 'block'; box.style.display = 'none'; scr.style.background = '#000'; }
   else { holder.style.display = 'none'; holder.dataset.file = ''; if (holder.firstChild) holder.replaceChildren(); box.style.display = ''; }
   document.getElementById('vctl').classList.toggle('hidden', !(m && m.type === 'video'));
-  const shown = S.live.mode === 'logo' ? { text: S.church.name } : S.live.mode === 'blank' || S.live.mode === 'clear' || !cur || m ? { text: '' } : cur.slide;
+  const shown = S.live.mode === 'logo' ? { text: S.church.name } : S.live.mode === 'blank' || S.live.mode === 'clear' || !cur || m ? { text: '' } : withSiblings(cur.group, cur.slide);
   badge.textContent = S.frozen ? '❄ FROZEN' : S.live.mode === 'blank' ? 'BLANK' : S.live.mode === 'clear' ? 'CLEAR' : S.live.mode === 'logo' ? 'LOGO' : cur ? 'LIVE' : '';
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
   if (!m) fitSlide(box, txt, shown, { min: 6, max: 60 });

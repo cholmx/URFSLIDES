@@ -140,7 +140,7 @@ export function flattenService(groups) {
  * Fit the text of a slide to its box. The fit is worked out on a virtual 1000px-tall copy of the box and then scaled down, so a
  * thumbnail, the live preview, the editor and the projector all wrap and size the text identically, whatever their pixel size.
  */
-export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) {
+export function fitText(box, textEl, { min = 10, max = 400, reserve = 0, others = null } = {}) {
   const h = box.clientHeight - reserve, w = box.clientWidth;
   if (!h || !w) return 0;
   const k = 1000 / box.clientHeight; // virtual pixels per real pixel
@@ -163,8 +163,10 @@ export function fitText(box, textEl, { min = 10, max = 400, reserve = 0 } = {}) 
   // First choice: no line may break, so a long line makes everything smaller. A paragraph with no line breaks of its own would end up
   // tiny that way, so if that is below 5% of the screen height the lines are allowed to wrap instead.
   const wrap = m.style.whiteSpace; m.style.whiteSpace = 'pre';
-  let hi = solve();
-  if (hi < 50) { m.style.whiteSpace = wrap; hi = solve(); }
+  const sizeOf = () => { m.style.whiteSpace = 'pre'; let s = solve(); if (s < 50) { m.style.whiteSpace = wrap; s = solve(); } return s; };
+  let hi = sizeOf();
+  // Words that belong together (a song's verses) share one size, so the picture doesn't grow and shrink as you move between slides.
+  if (others && others.length) for (const o of others) { m.textContent = o; hi = Math.min(hi, sizeOf()); }
   m.remove();
   const real = hi / k;
   textEl.style.fontSize = real + 'px';
@@ -271,7 +273,7 @@ export function fitSlide(box, txt, slide, opts = {}) {
     if (ref.textContent) ref.style.fontSize = Math.max(4, box.clientHeight * 0.075) + 'px';
   }
   const reserve = ref && ref.textContent ? Math.ceil(ref.offsetHeight + parseFloat(getComputedStyle(ref).marginTop || 0)) : 0;
-  const real = fitText(box, txt, { ...opts, reserve });
+  const real = fitText(box, txt, { ...opts, reserve, others: slide && slide.fitWith });
   if (ref && ref.textContent && real) ref.style.fontSize = Math.max(4, Math.min(parseFloat(ref.style.fontSize) || real, real * 0.6)) + 'px'; // credits and references never out-size the words
   return real;
 }
