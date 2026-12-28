@@ -542,3 +542,7 @@ input[type=number]{width:100px}
 .libhandle{position:fixed;right:0;top:50%;transform:translateY(-50%);z-index:20;writing-mode:vertical-rl;border:0;background:var(--accent);color:#fff;font-weight:600;font-size:13px;letter-spacing:.04em;padding:14px 7px;border-radius:10px 0 0 10px;cursor:pointer;box-shadow:-4px 0 14px rgba(0,0,0,.25)}
 .libhandle:hover{filter:brightness(1.1)}
 @media (max-width:760px){.libhandle{display:none}}
+
+.musicdot{border:0;background:none;color:var(--accent);padding:2px 4px;cursor:pointer;display:inline-flex}.musicdot svg{width:14px;height:14px}
+.librow.audiorow{display:flex;align-items:center;gap:8px;cursor:grab}.librow.audiorow .grow{flex:1;min-width:0;display:flex;flex-direction:column}.librow.audiorow .grow b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.librow.audiorow .icon{opacity:1;flex:none}

@@ -73,6 +73,7 @@ function cleanGroups(groups) {
       media: cleanSlideMedia(s && s.media),
       box: cleanBox(s && s.box), // where the words sit on this slide (percent of the screen); null = the theme's
       theme: str(s && s.theme, 40), // a theme for this slide only; '' = the item's
+      music: cleanMusic(s && s.music), // music that starts on this slide
       look: cleanLook(s && s.look), // this slide's own look (font, colour, background…) laid over its theme
       size: Math.min(30, Math.max(0, Math.round(Number(s && s.size)) || 0)), // text size for this slide only (percent of screen height); 0 = the theme's
       from: dateStr(s && s.from), to: dateStr(s && s.to),

@@ -566,7 +566,7 @@ function slideCard(g, s, i) {
   const card = h('div', { class: 'slide', draggable: true, dataset: { id: s.id }, style: `--ring:${color}`, onclick: (e) => { if (S.editMode || e.ctrlKey || e.metaKey || e.shiftKey) { S.editMode = true; toggleSel(s.id); return; } goLive(g.id, s.id); }, ondblclick: (e) => { if (s.media) editSlide(g, s); else editInline(g, s, e.currentTarget); } },
     h('div', { class: 'sh', style: `color:${color}` },
       h('span', { class: 'lab', text: s.label || (s.media ? (s.media.name || (s.media.type === 'video' ? 'Video' : 'Image')) : g.type === 'welcome' ? 'Welcome' : `Slide ${i + 1}`) }),
-      h('span', { class: 'cardbtns' }, h('button', { class: 'editdot', title: 'Edit this slide', text: '✎', onclick: (e) => { e.stopPropagation(); editSlide(g, s); } }),
+      h('span', { class: 'cardbtns' }, s.music ? h('button', { class: 'musicdot', title: `Music starts on this slide: ${s.music.name || 'a song'} — click to change or remove`, onclick: (e) => { e.stopPropagation(); musicDialog(g, s); } }, icon('music')) : null, h('button', { class: 'editdot', title: 'Edit this slide', text: '✎', onclick: (e) => { e.stopPropagation(); editSlide(g, s); } }),
       h('button', { class: 'pickdot' + (S.sel.has(s.id) ? ' on' : ''), title: 'Select this slide', onclick: (e) => { e.stopPropagation(); toggleSel(s.id); } }, S.sel.has(s.id) ? '✓' : ''))),
     h('div', { class: 'thumb' },
       s.media ? mediaThumb(s.media) : h('div', { class: 'box' }, h('div', { class: 'txt', text: s.text || (g.type === 'countdown' ? '10:00' : '') }), h('div', { class: 'ref', text: s.ref || '' })),
@@ -771,7 +771,7 @@ async function addScriptureToService(refText, abbr, index) {
 }
 function addMediaToService(m, index) {
   if (!S.svc) return toast('Open a service first');
-  if (m.type === 'audio') return toast('Music is added from an item’s Music button.');
+  if (m.type === 'audio') return toast('Drop music onto an item or one of its slides to play it there.');
   insertGroup({ id: uid(), type: 'looping', title: mBase(m).replace(/\.[^.]+$/, '').slice(0, 60), notes: '', loop: { on: false, seconds: 8 }, slides: [{ id: uid(), kind: 'media', label: '', text: '', ref: '', media: { file: m.file, type: m.type, name: mBase(m), fit: 'contain', loop: false, mute: false } }] }, index);
   toast(`Added “${mBase(m)}”`);
 }
@@ -780,7 +780,7 @@ function addMediaToService(m, index) {
 const LIB_MIME = 'application/x-wp-lib';
 let libDragKind = ''; document.addEventListener('dragend', () => { libDragKind = ''; const l = document.querySelector('.lib'); if (l) l.classList.remove('away'); });
 document.addEventListener('drop', () => { const l = document.querySelector('.lib'); if (l) l.classList.remove('away'); });
-const libDrag = (e, data) => { setTimeout(() => document.querySelector('.lib') && document.querySelector('.lib').classList.add('away'), 0); libDragKind = data.kind; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData(LIB_MIME, JSON.stringify(data)); e.dataTransfer.setData('text/plain', ''); dragId = null; };
+const libDrag = (e, data) => { setTimeout(() => document.querySelector('.lib') && document.querySelector('.lib').classList.add('away'), 0); libDragKind = data.audio ? 'audio' : data.kind; e.dataTransfer.effectAllowed = 'copy'; e.dataTransfer.setData(LIB_MIME, JSON.stringify(data)); e.dataTransfer.setData('text/plain', ''); dragId = null; };
 /** Drop a picture or video from the Library on a song: it becomes the background of every slide in that song. */
 function setItemBackground(g, m) {
   const isVid = /\.(mp4|webm)$/i.test(m.file), isImg = /\.(jpe?g|png|gif|webp)$/i.test(m.file);
@@ -794,6 +794,14 @@ function setItemBackground(g, m) {
   toast(`Background set for “${g.title || 'this item'}”`);
 }
 /** The middle of the screen takes drops too: songs and verses are added to the end of the playlist; on a song's page a picture or video becomes the background of the whole song. */
+/** Music dropped from the Library: on a slide it starts with that slide; on an item it plays under the whole item. */
+function setMusicFor(g, s, a) {
+  const tgt = s || g; const keep = tgt.music;
+  tgt.music = { file: a.file, name: mBase(a).replace(/\.[^.]+$/, ''), volume: keep ? keep.volume : 70, fadeIn: keep ? keep.fadeIn : 4, fadeOut: keep ? keep.fadeOut : 3 };
+  touch(); renderCenter(); renderSide();
+  if (S.live.groupId === g.id) { syncMusicForGroup(); publish({ force: true }); }
+  toast(s ? `“${tgt.music.name}” will start on this slide` : `“${tgt.music.name}” will play under “${g.title || (GROUP_TYPES[g.type] || {}).label || 'this item'}”`);
+}
 /** A picture or video dropped on a looping item joins its loop as one more slide. */
 function addToLoop(g, m, after) {
   if (m.type === 'audio') return toast('Music is added from an item’s Music button.');
@@ -817,13 +825,15 @@ function wireMainDrop(el) {
   const clearOver = () => { el.classList.remove('bgover'); el.querySelectorAll('.slide.bgover').forEach((x) => x.classList.remove('bgover')); };
   el.addEventListener('dragover', (e) => {
     if (!S.svc || !e.dataTransfer.types.includes(LIB_MIME)) return; e.preventDefault(); clearOver();
-    const c = libDragKind === 'media' && (bgTarget() || loopTarget()) ? cardOf(e) : null; if (c) c.classList.add('bgover'); else el.classList.add('bgover');
+    const c = (libDragKind === 'audio' && S.view === 'item') || (libDragKind === 'media' && (bgTarget() || loopTarget())) ? cardOf(e) : null; if (c) c.classList.add('bgover'); else el.classList.add('bgover');
   });
   el.addEventListener('dragleave', (e) => { if (!el.contains(e.relatedTarget)) clearOver(); });
   el.addEventListener('drop', (e) => {
     const card = cardOf(e); clearOver(); const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return; e.preventDefault();
     try {
       const data = JSON.parse(raw), g = bgTarget(), lg = loopTarget();
+      { const am = data.kind === 'media' ? S.media.find((x) => x.id === data.id) : null, ig = S.view === 'item' && curGroup();
+        if (am && am.type === 'audio') { if (!ig) return toast('Open an item first, then drop the music on it or on one of its slides.'); const s = card && ig.slides.find((x) => x.id === card.dataset.id); return setMusicFor(ig, s || null, am); } }
       if (data.kind === 'media' && lg) { const m = S.media.find((x) => x.id === data.id); if (m) addToLoop(lg, m, card && card.dataset.id); }
       else if (data.kind === 'media' && g) { const m = S.media.find((x) => x.id === data.id); const s = card && g.slides.find((x) => x.id === card.dataset.id); if (m && s && !s.media) setSlideBackground(g, s, m); else if (m) setItemBackground(g, m); }
       else dropToService(data, S.svc.groups.length);
@@ -843,7 +853,7 @@ function libDropIndex(list, e) {
 function wireLibDrop(list) {
   const clear = () => list.querySelectorAll('.libover,.bgover').forEach((x) => x.classList.remove('libover', 'bgover'));
   // a picture or video dropped ON an item becomes that item's background; dropped between items or below them it is added as its own item
-  const onItem = (e) => { if (libDragKind !== 'media') return null; const el = e.target.closest && e.target.closest('.item[data-id]'); const g = el && S.svc && S.svc.groups.find((x) => x.id === el.dataset.id); return g && g.type !== 'countdown' ? { el, g } : null; };
+  const onItem = (e) => { if (libDragKind !== 'media' && libDragKind !== 'audio') return null; const el = e.target.closest && e.target.closest('.item[data-id]'); const g = el && S.svc && S.svc.groups.find((x) => x.id === el.dataset.id); return g && (libDragKind === 'audio' || g.type !== 'countdown') ? { el, g } : null; };
   list.addEventListener('dragover', (e) => {
     if (!e.dataTransfer.types.includes(LIB_MIME) || !S.svc) return;
     e.preventDefault(); clear();
@@ -855,7 +865,7 @@ function wireLibDrop(list) {
   list.addEventListener('drop', (e) => {
     const raw = e.dataTransfer.getData(LIB_MIME); if (!raw || !S.svc) return;
     e.preventDefault(); const hit = onItem(e), i = libDropIndex(list, e); clear();
-    try { const data = JSON.parse(raw); if (hit && data.kind === 'media') { const m = S.media.find((x) => x.id === data.id); if (m) return hit.g.type === 'looping' ? addToLoop(hit.g, m) : setItemBackground(hit.g, m); } dropToService(data, i); } catch { /* ignore a bad drop */ }
+    try { const data = JSON.parse(raw); if (hit && data.kind === 'media') { const m = S.media.find((x) => x.id === data.id); if (m && m.type === 'audio') return setMusicFor(hit.g, null, m); if (m) return hit.g.type === 'looping' ? addToLoop(hit.g, m) : setItemBackground(hit.g, m); } dropToService(data, i); } catch { /* ignore a bad drop */ }
   });
 }
 let $lib = null;
@@ -868,7 +878,7 @@ function renderLib() {
   const tabBtn = (id, label) => h('button', { class: 'tab' + (S.lib.tab === id ? ' on' : ''), text: label, onclick: () => { S.lib.tab = id; renderLib(); } });
   const body = h('div', { class: 'libbody' });
   const hint = h('div', { class: 'sub libhint', text: S.svc ? 'Click + or drag into the service list.' : 'Open a service to add to it.' });
-  const input = h('input', { type: 'search', placeholder: S.lib.tab === 'songs' ? 'Search songs and lyrics…' : S.lib.tab === 'scripture' ? 'e.g. John 3:16-18' : 'Search media…', value: S.lib.q[S.lib.tab] || '', autocomplete: 'off' });
+  const input = h('input', { type: 'search', placeholder: S.lib.tab === 'songs' ? 'Search songs and lyrics…' : S.lib.tab === 'scripture' ? 'e.g. John 3:16-18' : S.lib.tab === 'audio' ? 'Search music…' : 'Search media…', value: S.lib.q[S.lib.tab] || '', autocomplete: 'off' });
   const tsel = S.lib.tab === 'scripture' ? h('select', { class: 'libsel' }, S.translations.map((t) => h('option', { value: t.abbr, text: t.abbr, selected: t.abbr === S.bibleAbbr }))) : null;
   const row = (title, sub, data, onAdd, extra) => h('div', { class: 'librow', draggable: true, ondragstart: (e) => libDrag(e, data), ondblclick: onAdd },
     extra || null, h('div', { class: 'lt' }, h('div', { class: 'l1', text: title }), sub && h('div', { class: 'l2', text: sub })),
@@ -880,6 +890,17 @@ function renderLib() {
       const ql = q.toLowerCase();
       const hits = S.songs.filter((s) => !ql || s.title.toLowerCase().includes(ql) || s.lyrics.toLowerCase().includes(ql)).slice(0, 120);
       body.replaceChildren(...(hits.length ? hits.map((s) => row(s.title, s.author || (s.ccli ? 'CCLI ' + s.ccli : ''), { kind: 'song', id: s.id }, () => addSongToService(s))) : [h('div', { class: 'empty' }, S.songs.length ? 'No matches.' : [h('div', { text: 'No songs yet.' }), h('button', { class: 'btn small primary', style: 'margin-top:10px', text: 'Add your first song', onclick: () => { S.view = 'songs'; renderMain(); } })])]));
+    } else if (S.lib.tab === 'audio') {
+      const ql = q.toLowerCase(); let playing = null;
+      const hits = S.media.filter((m) => m.type === 'audio' && (!ql || m.name.toLowerCase().includes(ql)));
+      hint.textContent = hits.length ? 'Drag music onto an item to play under all its slides, or onto one slide to start there.' : '';
+      body.replaceChildren(...(hits.length ? hits.map((m) => {
+        const row = h('div', { class: 'librow audiorow', draggable: true, title: mBase(m) + ' — drag onto an item or a slide', ondragstart: (e) => libDrag(e, { kind: 'media', id: m.id, audio: true }) },
+          h('button', { class: 'icon', title: 'Listen', onclick: (e) => { e.stopPropagation(); const b = e.currentTarget; if (playing && playing.b === b) { playing.a.pause(); playing = null; b.textContent = '▶'; return; } if (playing) { playing.a.pause(); playing.b.textContent = '▶'; } const au = new Audio(mediaUrl(m.file)); au.volume = 0.7; au.play().catch(() => {}); au.onended = () => { b.textContent = '▶'; playing = null; }; playing = { a: au, b }; b.textContent = '❚❚'; } }, '▶'),
+          h('div', { class: 'grow' }, h('b', { text: mBase(m).replace(/\.[^.]+$/, '') }), h('span', { class: 'sub', text: fmtSize(m.size) })),
+          (S.view === 'item' && curGroup()) ? h('button', { class: 'icon', text: '♪', title: 'Play under this whole item', onclick: (e) => { e.stopPropagation(); setMusicFor(curGroup(), null, m); } }) : null);
+        return row;
+      }) : [h('div', { class: 'empty' }, 'No music yet.', h('div', { class: 'sub', text: 'Upload songs on the Media files page (MP3, M4A, OGG, WAV or FLAC).' }))]));
     } else if (S.lib.tab === 'media') {
       const ql = q.toLowerCase();
       const hits = S.media.filter((m) => m.type !== 'audio' && (!ql || m.name.toLowerCase().includes(ql)));
@@ -897,7 +918,7 @@ function renderLib() {
   let tm = 0; input.oninput = () => { clearTimeout(tm); tm = setTimeout(fill, S.lib.tab === 'scripture' ? 300 : 60); };
   if (tsel) tsel.onchange = () => { S.bibleAbbr = tsel.value; localStorage.setItem('wp_pref_bible', tsel.value); fill(); };
   $lib = h('div', { class: 'lib' }, h('div', { class: 'libhead' }, h('b', { text: 'Library' }), h('span', { class: 'sub', text: 'drag or click + to add' }), h('button', { class: 'icon', title: 'Hide', text: '✕', onclick: toggleLib })),
-    h('div', { class: 'seg libseg' }, tabBtn('songs', 'Songs'), tabBtn('scripture', 'Bible'), tabBtn('media', 'Media')),
+    h('div', { class: 'seg libseg' }, tabBtn('songs', 'Songs'), tabBtn('scripture', 'Bible'), tabBtn('media', 'Media'), tabBtn('audio', 'Audio')),
     h('div', { class: 'libsearch' }, input, tsel), hint, body);
   shell.append($lib); fill();
 }
@@ -2095,25 +2116,28 @@ async function importBibleDialog() {
 }
 
 // ---- music & audio ----
-async function musicDialog(g) {
-  const m = g.music ? { ...g.music } : null; let cur = m; const nameEl = h('b', { text: cur ? cur.name || cur.file : 'None' });
+async function musicDialog(g, s) {
+  const tgt = s || g; // a single slide, or the whole item
+  const m = tgt.music ? { ...tgt.music } : null; let cur = m; const nameEl = h('b', { text: cur ? cur.name || cur.file : 'None' });
   const vol = h('input', { type: 'range', min: 0, max: 100, value: cur ? cur.volume : 70 });
   const fin = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: cur ? cur.fadeIn : 4, style: 'width:80px' }), fout = h('input', { type: 'number', min: 0, max: 30, step: 0.5, value: cur ? cur.fadeOut : 3, style: 'width:80px' });
   const choose = h('button', { class: 'btn', onclick: async () => { const [a] = await pickMedia({ types: ['audio'], multiple: false }); if (a) { cur = { ...(cur || {}), file: a.file, name: a.name }; nameEl.textContent = a.name; } } }, 'Choose track…');
-  const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: 'Plays when you go live on this item and keeps playing under the slides. It fades out when you move to something without music.' }), h('div', { class: 'row' }, nameEl, choose), h('label', { class: 'f' }, 'Volume', vol), h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Fade in (seconds)', fin), h('label', { class: 'f' }, 'Fade out (seconds)', fout)));
-  const r = await modal('Background music — ' + (g.title || (GROUP_TYPES[g.type] || {}).label || 'this item'), body, [{ label: 'Cancel', value: null }, ...(g.music ? [{ label: 'Remove music', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => (cur && cur.file ? true : (toast('Choose a track first'), false)) }]);
-  if (r === 'rm') { delete g.music; } else if (r) { g.music = { file: cur.file, name: cur.name || '', volume: Number(vol.value), fadeIn: Number(fin.value), fadeOut: Number(fout.value) }; } else return;
+  const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: (s ? 'Starts when you show this slide and keeps playing until you move to a slide or item with different music, or without any.' : 'Plays when you go live on this item and keeps playing under the slides. It fades out when you move to something without music.') }), h('div', { class: 'row' }, nameEl, choose), h('label', { class: 'f' }, 'Volume', vol), h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Fade in (seconds)', fin), h('label', { class: 'f' }, 'Fade out (seconds)', fout)));
+  const r = await modal((s ? 'Music for this slide — ' : 'Background music — ') + (g.title || (GROUP_TYPES[g.type] || {}).label || 'this item'), body, [{ label: 'Cancel', value: null }, ...(tgt.music ? [{ label: 'Remove music', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => (cur && cur.file ? true : (toast('Choose a track first'), false)) }]);
+  if (r === 'rm') { delete tgt.music; } else if (r) { tgt.music = { file: cur.file, name: cur.name || '', volume: Number(vol.value), fadeIn: Number(fin.value), fadeOut: Number(fout.value) }; } else return;
   touch(); renderCenter(); renderSide();
 }
-function syncMusicForGroup(prevId, nextId) {
-  const g = groupById(nextId); const pg = groupById(prevId);
-  if (g && g.music) { if (!S.music || S.music.file !== g.music.file) S.music = { ...g.music, auto: true }; else { S.music = { ...S.music, ...g.music, auto: true }; } }
-  else if (S.music && S.music.auto && pg && pg.music) { S.lastFadeOut = S.music.fadeOut; S.music = null; }
+/** The music for what is on screen: the slide's own music if it has some, otherwise the item's. */
+const musicOf = (cur) => (cur ? cur.slide.music || cur.group.music || null : null);
+function syncMusicForGroup() {
+  const mu = musicOf(currentRef());
+  if (mu) { if (!S.music || S.music.file !== mu.file) S.music = { ...mu, auto: true }; else { S.music = { ...S.music, ...mu, auto: true }; } }
+  else if (S.music && S.music.auto) { S.lastFadeOut = S.music.fadeOut; S.music = null; }
   updateAudioUi();
 }
 function toggleMusic() {
   if (S.music) { S.lastFadeOut = S.music.fadeOut ?? 3; S.music = null; }
-  else { const g = groupById(S.live.groupId) || curGroup(); const mu = g && g.music; if (!mu) return toast('This item has no music. Open the item and click Music above its slides to add a song.'); S.music = { ...mu, auto: false }; }
+  else { const g = groupById(S.live.groupId) || curGroup(); const mu = musicOf(currentRef()) || (g && g.music); if (!mu) return toast('This item has no music. Drag a song from Library › Audio onto it, or use its Music button.'); S.music = { ...mu, auto: false }; }
   publish({ force: true }); updateAudioUi();
 }
 function setMix(k, v) { S.mix = { ...S.mix, [k]: Number(v) / 100 }; clearTimeout(setMix.t); setMix.t = setTimeout(() => publish({ force: true }), 60); }
@@ -2135,7 +2159,7 @@ async function prepareService() {
   const files = new Set();
   for (const g of S.svc.groups) {
     if (g.music) files.add(g.music.file);
-    for (const sl of g.slides || []) if (sl.media) files.add(sl.media.file);
+    for (const sl of g.slides || []) { if (sl.media) files.add(sl.media.file); if (sl.music) files.add(sl.music.file); }
     for (const th of [resolveTheme(g), ...g.slides.map((x) => resolveTheme(g, x))]) { if (th && th.type === 'image' && th.image) files.add(th.image); if (th && th.type === 'video' && th.video) files.add(th.video); }
   }
   if (!files.size) { S.prep = null; renderPrep(); return; }
@@ -2390,7 +2414,7 @@ async function runChecks() {
   if (!persisted) add('warn', 'Browser may clear stored data', 'Ask the browser to keep the offline copy permanently.', { label: 'Keep data', run: async () => { try { const ok = await navigator.storage.persist(); toast(ok ? 'Browser will keep the data' : 'The browser declined — keep this site bookmarked/installed'); } catch { /* */ } } });
   // media
   const used = new Map(); const note = (f, where) => { if (!used.has(f)) used.set(f, where); };
-  for (const g of svc.groups) { if (g.music) note(g.music.file, itemName(g) + ' (music)'); for (const s of g.slides) if (s.media) note(s.media.file, itemName(g)); const th = resolveTheme(g); if (th && th.type === 'image' && th.image) note(th.image, itemName(g) + ' (background)'); if (th && th.type === 'video' && th.video) note(th.video, itemName(g) + ' (background)'); }
+  for (const g of svc.groups) { if (g.music) note(g.music.file, itemName(g) + ' (music)'); for (const s of g.slides) { if (s.media) note(s.media.file, itemName(g)); if (s.music) note(s.music.file, itemName(g) + ' (music on a slide)'); } const th = resolveTheme(g); if (th && th.type === 'image' && th.image) note(th.image, itemName(g) + ' (background)'); if (th && th.type === 'video' && th.video) note(th.video, itemName(g) + ' (background)'); }
   if (used.size) {
     const missingLib = [], notCached = [];
     const c = 'caches' in window ? await caches.open('wp-media') : null;
