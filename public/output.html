@@ -18,9 +18,11 @@
   #mon .nxt{flex:1.4;display:flex;flex-direction:column;justify-content:center;border-radius:1.5vmin;background:#0b0e14;padding:1.5% 3%;overflow:hidden;opacity:.85}
   #mon .tag{font-size:2.2vmin;letter-spacing:.12em;text-transform:uppercase;opacity:.5;margin-bottom:1%}
   #mon .t{white-space:pre-wrap;line-height:1.2;font-weight:600;overflow-wrap:normal}
-  .layer{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity var(--fade,250ms) ease}
+  .bgl{position:absolute;inset:0;opacity:0;z-index:0;transition:opacity var(--fade,250ms) ease}
+  .bgl.on{opacity:1}
+  .layer{z-index:1;position:absolute;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity var(--fade,250ms) ease}
   .layer.on{opacity:1}
-  .layer.top{z-index:2}
+  .layer.top{z-index:3}
   .box{width:88%;height:80%;display:flex;flex-direction:column;justify-content:center}
   .txt{white-space:pre-wrap;text-align:center;line-height:1.2;font-weight:600;overflow-wrap:normal;max-width:100%}
   .ref{line-height:1.2}
@@ -47,6 +49,7 @@
 </head>
 <body>
 <div id="stage"><div id="frame">
+  <div class="bgl" id="ba"></div><div class="bgl" id="bb"></div>
   <div class="layer" id="a"><div class="box"><div class="txt"></div><div class="ref"></div></div><div class="media"></div></div>
   <div class="layer" id="b"><div class="box"><div class="txt"></div><div class="ref"></div></div><div class="media"></div></div>
   <div id="cd"></div>

@@ -4,6 +4,7 @@ const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
 const token = location.pathname.split('/').filter(Boolean).pop();
 const layers = [document.getElementById('a'), document.getElementById('b')];
+const bgs = [document.getElementById('ba'), document.getElementById('bb')]; let bgFront = -1, bgKey = '', bgTicket = 0; // the background lives under the text layers, so it only changes when it really is different
 const hint = document.getElementById('hint');
 let front = 0, last = null, ticket = 0;
 const bc = 'BroadcastChannel' in window ? new BroadcastChannel('wp-live') : null;
@@ -226,19 +227,33 @@ async function render(p) {
     const el = showMedia(next, slide.media); if (el.tagName === 'VIDEO') video = el;
   } else {
     applyTheme(next, box, txt, t, { background: false });
-    const curVid = cur.querySelector(':scope > .bgwrap video'); const wantVid = t.type === 'video' && !cfg.transparent && (slide || cleared) ? t.video : '';
-    backdrop(next, cfg.transparent || !(slide || cleared) ? null : t, { syncTo: curVid && wantVid && curVid.src.endsWith(wantVid) ? curVid : null });
-    next.style.background = cfg.transparent ? 'none' : slide || cleared || p.mode === 'logo' ? themeCss(t).background : '#000';
+    next.style.background = 'none';
     placeBox(next, box);
     const shown = slide ? slide : p.mode === 'logo' ? { text: p.church || '' } : { text: '' };
     requestAnimationFrame(() => fitHug(box, txt, shown));
     fitHug(box, txt, shown);
   }
-  await ready(next); // backgrounds and pictures are loaded before the fade starts, so it never dips through black
+  // the background: only touched when it is a different one, so a video carries on straight through a run of slides
+  const wantBg = cfg.transparent ? null : slide || cleared || p.mode === 'logo' ? t : 'black';
+  const key = wantBg === null ? 'none' : wantBg === 'black' ? 'black' : JSON.stringify([themeCss(wantBg).background, wantBg.type === 'video' ? wantBg.video : '', wantBg.type === 'video' ? wantBg.dim : '']);
+  let bgNew = null;
+  if (key !== bgKey) {
+    bgNew = bgs[1 - Math.max(bgFront, 0)] ; if (bgFront < 0) bgNew = bgs[0];
+    bgNew.classList.remove('on'); backdrop(bgNew, null);
+    bgNew.style.background = wantBg === null ? 'none' : wantBg === 'black' ? '#000' : themeCss(wantBg).background;
+    if (wantBg && wantBg !== 'black') backdrop(bgNew, wantBg);
+  }
+  await Promise.all([ready(next), bgNew ? ready(bgNew) : null]);
+  if (mine !== ticket) return;
+  if (bgNew) {
+    const oldBg = bgFront >= 0 ? bgs[bgFront] : null; bgFront = bgs.indexOf(bgNew); bgKey = key; bgNew.classList.add('on');
+    if (oldBg) setTimeout(() => { if (bgs[bgFront] !== oldBg) { oldBg.classList.remove('on'); backdrop(oldBg, null); } }, FADE + 60);
+  }
+  // (next) backgrounds and pictures are loaded before the fade starts, so it never dips through black
   if (mine !== ticket) return;
   cur.classList.remove('top'); next.classList.add('on', 'top'); front = 1 - front; // the new slide fades in over the old one, which stays until it is covered
   duckTarget = video && !video.muted && !slide.media.mute ? 0.2 : 1; // music dips while a video with sound plays
-  setTimeout(() => { if (layers[1 - front] === cur) { cur.classList.remove('on'); clearMedia(cur); backdrop(cur, null); } }, FADE + 60);
+  setTimeout(() => { if (layers[1 - front] === cur) { cur.classList.remove('on'); clearMedia(cur); } }, FADE + 60);
   try { localStorage.setItem('wp_out_last', JSON.stringify(p)); } catch { /* ignore */ }
 }
 
