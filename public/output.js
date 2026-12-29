@@ -126,10 +126,11 @@ function unlock() {
 let mix = { music: 1, video: 1 }; let duckTarget = 1, duck = 1;
 const tracks = new Set(); let current = null; window.__tracks = () => [...tracks].map((t) => ({ file: t.file, level: +t.level.toFixed(2), vol: +t.el.volume.toFixed(2), playing: !t.el.paused, fading: t.fading }));
 function startTrack(m) {
-  const el = new Audio(mediaUrl(m.file)); el.loop = true; el.volume = 0; el.preload = 'auto';
+  const el = new Audio(mediaUrl(m.file)); el.loop = false; // looping is done by crossfading the end into a fresh copy (see the timer below) el.volume = 0; el.preload = 'auto';
   const t = { el, file: m.file, vol: (m.volume ?? 70) / 100, fadeIn: m.fadeIn ?? 4, fadeOut: m.fadeOut ?? 3, level: 0, fading: false, ready: false, last: performance.now() };
   el.addEventListener('playing', () => { t.ready = true; t.last = performance.now(); }, { once: true }); // the fade-in starts when sound actually starts, not while the file is still loading
   el.play().catch(() => { blocked.add(el); el.dataset.wantMuted = '0'; needSound(true); });
+  el.addEventListener('ended', () => { if (!t.fading) { el.currentTime = 0; el.play().catch(() => {}); } }); // very short clips just restart
   tracks.add(t); return t;
 }
 function applyMusic(m, fadeOutHint) {
@@ -148,6 +149,15 @@ setInterval(() => {
   duck += Math.sign(duckTarget - duck) * Math.min(Math.abs(duckTarget - duck), 0.05 * 2.5); // ~0.4s ramp
   for (const t of [...tracks]) {
     const dt = (now - t.last) / 1000; t.last = now;
+    // the end of a song fades into its own beginning instead of cutting back to the start
+    if (t.ready && !t.fading && !t.looped && isFinite(t.el.duration) && t.el.duration > 2) {
+      const x = Math.min(Math.max(t.fadeIn, 1), t.el.duration / 3, 6);
+      if (t.el.duration - t.el.currentTime <= x) {
+        t.looped = true; const nx = startTrack({ file: t.file, volume: t.vol * 100, fadeIn: x, fadeOut: t.fadeOut });
+        nx.xf = true; Object.assign(t, { xf: true, fading: true, fadeOut: x });
+        if (current === t) current = nx;
+      }
+    }
     if (t.waitFor && !t.fading && (t.waitFor.ready || now - t.waitSince > 4000 || !tracks.has(t.waitFor))) { t.fading = true; t.waitFor = null; } // start fading the old song once the new one is really playing
     if (!t.ready && !t.fading) continue; // still loading: stay silent, don't use up the fade-in
     t.level = t.fading ? Math.max(0, t.level - dt / Math.max(t.fadeOut, 0.05)) : Math.min(1, t.level + dt / Math.max(t.fadeIn, 0.05));

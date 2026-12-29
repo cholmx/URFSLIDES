@@ -872,7 +872,8 @@ let $lib = null;
 function renderLib() {
   const shell = document.querySelector('.shell'); if (!shell) return;
   shell.classList.toggle('withlib', !!S.lib.open);
-  if ($lib) { $lib.remove(); $lib = null; }
+  const keep = S.lib.open && $lib && $lib.isConnected && !$lib.classList.contains('out') ? $lib : null; // switching tabs refills the open panel instead of sliding it out and in again
+  if ($lib && !keep) { $lib.remove(); $lib = null; }
   shell.querySelector('.libhandle')?.remove();
   if (!S.lib.open) { shell.append(h('button', { class: 'libhandle', title: 'Open the Library: songs, Bible verses, pictures and video', onclick: toggleLib }, 'Library')); return; }
   const tabBtn = (id, label) => h('button', { class: 'tab' + (S.lib.tab === id ? ' on' : ''), text: label, onclick: () => { S.lib.tab = id; renderLib(); } });
@@ -917,10 +918,11 @@ function renderLib() {
   };
   let tm = 0; input.oninput = () => { clearTimeout(tm); tm = setTimeout(fill, S.lib.tab === 'scripture' ? 300 : 60); };
   if (tsel) tsel.onchange = () => { S.bibleAbbr = tsel.value; localStorage.setItem('wp_pref_bible', tsel.value); fill(); };
-  $lib = h('div', { class: 'lib' }, h('div', { class: 'libhead' }, h('b', { text: 'Library' }), h('span', { class: 'sub', text: 'drag or click + to add' }), h('button', { class: 'icon', title: 'Hide', text: '✕', onclick: toggleLib })),
+  const kids = [h('div', { class: 'libhead' }, h('b', { text: 'Library' }), h('span', { class: 'sub', text: 'drag or click + to add' }), h('button', { class: 'icon', title: 'Hide', text: '✕', onclick: toggleLib })),
     h('div', { class: 'seg libseg' }, tabBtn('songs', 'Songs'), tabBtn('scripture', 'Bible'), tabBtn('media', 'Media'), tabBtn('audio', 'Audio')),
-    h('div', { class: 'libsearch' }, input, tsel), hint, body);
-  shell.append($lib); fill();
+    h('div', { class: 'libsearch' }, input, tsel), hint, body];
+  if (keep) keep.replaceChildren(...kids); else { $lib = h('div', { class: 'lib' }, ...kids); shell.append($lib); }
+  fill();
 }
 function toggleLib() {
   const closing = S.lib.open && $lib;
