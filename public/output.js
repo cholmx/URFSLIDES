@@ -88,7 +88,7 @@ function tickCd() {
   const show = left != null && cdInfo;
   const text = show ? fmtCountdown(left) : '';
   if (cfg.kind === 'stage') { const l = document.getElementById('mcd'); if (l) l.textContent = show ? (cdInfo.label ? cdInfo.label + ' ' : '') + text : ''; cdEl.style.display = 'none'; return; }
-  if (!show) { cdEl.classList.remove('vis'); if (!cdHide) cdHide = setTimeout(() => { cdHide = 0; if (!cdEl.classList.contains('vis')) cdEl.style.display = 'none'; }, 550); return; }
+  if (!show) { cdEl.classList.remove('vis'); if (!cdHide) cdHide = setTimeout(() => { cdHide = 0; if (!cdEl.classList.contains('vis')) cdEl.style.display = 'none'; }, 950); return; }
   clearTimeout(cdHide); cdHide = 0;
   const secs = Math.max(0, Math.ceil(left / 1000));
   cdEl.className = (cdInfo.style === 'center' ? 'center' : 'corner') + (secs <= 10 && secs > 0 ? ' hurry' : '') + (cdEl.classList.contains('vis') ? ' vis' : '');
@@ -110,7 +110,8 @@ function tickCd() {
   }
   const dig = cdEl.querySelector('.dig'); dig.replaceChildren(); dig.style.fontWeight = lk.weight || '';
   for (const ch of text) { const n = document.createElement(ch === ':' ? 'i' : 'b'); n.textContent = ch; dig.append(n); }
-  cdEl.style.display = 'block'; requestAnimationFrame(() => cdEl.classList.add('vis'));
+  if (cdEl.style.display !== 'block') { cdEl.style.display = 'block'; void cdEl.offsetWidth; } // flush the hidden state first, or the browser skips the fade
+  if (!cdEl.classList.contains('vis')) requestAnimationFrame(() => requestAnimationFrame(() => cdEl.classList.add('vis')));
 }
 setInterval(tickCd, 250);
 function renderStage(p) {
