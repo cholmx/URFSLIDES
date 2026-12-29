@@ -226,7 +226,8 @@ async function render(p) {
     const el = showMedia(next, slide.media); if (el.tagName === 'VIDEO') video = el;
   } else {
     applyTheme(next, box, txt, t, { background: false });
-    backdrop(next, cfg.transparent || !(slide || cleared) ? null : t);
+    const curVid = cur.querySelector(':scope > .bgwrap video'); const wantVid = t.type === 'video' && !cfg.transparent && (slide || cleared) ? t.video : '';
+    backdrop(next, cfg.transparent || !(slide || cleared) ? null : t, { syncTo: curVid && wantVid && curVid.src.endsWith(wantVid) ? curVid : null });
     next.style.background = cfg.transparent ? 'none' : slide || cleared || p.mode === 'logo' ? themeCss(t).background : '#000';
     placeBox(next, box);
     const shown = slide ? slide : p.mode === 'logo' ? { text: p.church || '' } : { text: '' };

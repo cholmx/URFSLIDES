@@ -231,7 +231,7 @@ export function themeCss(t) {
 
 /** Apply a theme to a layer (background/colour), its text box, its text and its reference line (.ref, shown below the text). */
 /** Looping muted video behind the text (theme type 'video'). Pass a non-video theme (or null) to remove it. */
-export function backdrop(layer, t, { still = false } = {}) {
+export function backdrop(layer, t, { still = false, syncTo = null } = {}) {
   const old = layer.querySelector(':scope > .bgwrap');
   const file = t && t.type === 'video' && /^[a-f0-9]{64}\.(mp4|webm)$/.test(t.video || '') ? t.video : '';
   const dim = file ? dimOf(t) : 0;
@@ -244,6 +244,8 @@ export function backdrop(layer, t, { still = false } = {}) {
   if (still) Object.assign(v, { src: mediaUrl(file) + '#t=0.5', muted: true, preload: 'metadata', playsInline: true }); // a picture of the video, for small slide cards
   else Object.assign(v, { src: mediaUrl(file), muted: true, loop: true, autoplay: true, playsInline: true });
   v.muted = true; v.style.cssText = 'width:100%;height:100%;object-fit:cover;display:block';
+  // the same video as the one already on screen: carry on from where it is instead of starting over
+  if (syncTo && !still && syncTo.currentTime > 0) v.addEventListener('loadedmetadata', () => { try { v.currentTime = syncTo.currentTime + 0.12; } catch { /* not seekable yet */ } }, { once: true });
   const d = document.createElement('div'); d.style.cssText = `position:absolute;inset:0;background:rgba(0,0,0,${dim / 100})`;
   w.append(v, d); layer.prepend(w); if (!still) v.play().catch(() => {});
 }
@@ -251,7 +253,7 @@ export function backdrop(layer, t, { still = false } = {}) {
 /** Resolves once a layer's pictures, video first frames and background image are ready to show (or after a short wait). */
 export function ready(layer) {
   const jobs = [];
-  layer.querySelectorAll('video').forEach((v) => { if (v.readyState < 2) jobs.push(new Promise((r) => { v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('error', r, { once: true }); })); });
+  layer.querySelectorAll('video').forEach((v) => { if (v.readyState < 2 || v.seeking) jobs.push(new Promise((r) => { v.addEventListener('seeked', r, { once: true }); v.addEventListener('loadeddata', r, { once: true }); v.addEventListener('error', r, { once: true }); })); });
   layer.querySelectorAll('img').forEach((i) => { if (!i.complete) jobs.push(new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); })); });
   const m = /url\(["']?([^"')]+)["']?\)/.exec(layer.style.background || '');
   if (m) jobs.push(new Promise((r) => { const i = new Image(); i.onload = i.onerror = r; i.src = m[1]; }));
