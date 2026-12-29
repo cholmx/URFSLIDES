@@ -39,6 +39,16 @@ function cleanBox(b) {
   const x = [b.x, b.y, b.w, b.h].map(Number); if (x.some((v) => !Number.isFinite(v))) return null;
   const w = n(b.w, 8, 100), h = n(b.h, 8, 100); return { x: Math.min(n(b.x, 0, 100), 100 - w), y: Math.min(n(b.y, 0, 100), 100 - h), w, h };
 }
+/** How a countdown looks on the screens: where, how big, its colour, font, weight and whether it sits on a panel. */
+function cleanCdLook(l) {
+  if (!l || typeof l !== 'object') return null;
+  const pos = ['tr', 'tl', 'br', 'bl', 'tc', 'bc', 'top', 'mid', 'bot'].includes(l.pos) ? l.pos : '';
+  const size = Math.min(200, Math.max(50, Math.round(Number(l.size)) || 100));
+  const color = typeof l.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(l.color) ? l.color.toLowerCase() : '';
+  const font = ['system', 'serif', 'bold', 'light'].includes(l.font) || /^gf:[A-Za-z0-9][A-Za-z0-9 ]{1,58}[A-Za-z0-9]$/.test(l.font || '') ? l.font : '';
+  const weight = ['200', '300', '400', '600', '800'].includes(String(l.weight)) ? String(l.weight) : '';
+  return { pos, size, color, font, weight, panel: l.panel === 'off' ? 'off' : 'on' };
+}
 function cleanCountdown(c) {
   if (!c || typeof c !== 'object') return null;
   const n = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : d; };
@@ -49,6 +59,7 @@ function cleanCountdown(c) {
     weekly: c.weekly !== false, days: days.length ? days : [0], date: dateStr(c.date),
     minutes: n(c.minutes, 0, 600, 5), seconds: n(c.seconds, 0, 59, 0),
     label: str(c.label, 60), zero: c.zero === 'stay' ? 'stay' : 'welcome',
+    look: cleanCdLook(c.look),
   };
 }
 function cleanGroups(groups) {

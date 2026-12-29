@@ -1,4 +1,4 @@
-import { ready, fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown, mediaUrl, applyFontCss } from '/lib.mjs';
+import { ready, fontCss, fitSlide, applyTheme, backdrop, themeCss, THEME_BASE, fmtCountdown, mediaUrl, applyFontCss } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -93,13 +93,21 @@ function tickCd() {
   cdEl.className = (cdInfo.style === 'center' ? 'center' : 'corner') + (secs <= 10 && secs > 0 ? ' hurry' : '') + (cdEl.classList.contains('vis') ? ' vis' : '');
   const c = themeCss(cdTheme || THEME_BASE); // follow the slide's theme: its font and text color
   cdEl.style.fontFamily = c.fontFamily; cdEl.style.color = c.color;
+  const lk = cdInfo.look || {}; // the operator's own choices for how it looks
+  if (lk.font) cdEl.style.fontFamily = fontCss(lk.font); if (lk.color) cdEl.style.color = lk.color;
+  const center = cdInfo.style === 'center', pos = lk.pos || (center ? 'mid' : 'tr');
+  cdEl.style.fontSize = ((center ? 26 : 5.4) * (lk.size || 100) / 100) + 'cqh';
+  for (const k of ['top', 'bottom', 'left', 'right', 'transform']) cdEl.style[k] = '';
+  if (center) { if (pos === 'top') cdEl.style.top = '8%'; else if (pos === 'bot') { cdEl.style.top = 'auto'; cdEl.style.bottom = '8%'; cdEl.style.transform = 'none'; } if (pos === 'top') cdEl.style.transform = 'none'; }
+  else { if (pos[0] === 't') { cdEl.style.top = '3.2%'; } else { cdEl.style.top = 'auto'; cdEl.style.bottom = '3.2%'; } if (pos[1] === 'l') { cdEl.style.left = '2.6%'; cdEl.style.right = 'auto'; } else if (pos[1] === 'c') { cdEl.style.left = '50%'; cdEl.style.right = 'auto'; cdEl.style.transform = 'translateX(-50%)'; } }
+  if (!center) { const off = lk.panel === 'off'; cdEl.style.background = off ? 'none' : ''; cdEl.style.border = off ? '0' : ''; cdEl.style.boxShadow = off ? 'none' : ''; cdEl.style.backdropFilter = off ? 'none' : ''; }
   const key = (cdInfo.label || '') + '|' + text.length;
   if (cdEl.dataset.k !== key) { // rebuild only when the shape changes; otherwise just update the digits
     cdEl.dataset.k = key; cdEl.replaceChildren();
     if (cdInfo.label) { const l = document.createElement('span'); l.className = 'lab'; l.textContent = cdInfo.label; cdEl.append(l); }
     const d = document.createElement('span'); d.className = 'dig'; cdEl.append(d);
   }
-  const dig = cdEl.querySelector('.dig'); dig.replaceChildren();
+  const dig = cdEl.querySelector('.dig'); dig.replaceChildren(); dig.style.fontWeight = lk.weight || '';
   for (const ch of text) { const n = document.createElement(ch === ':' ? 'i' : 'b'); n.textContent = ch; dig.append(n); }
   cdEl.style.display = 'block'; requestAnimationFrame(() => cdEl.classList.add('vis'));
 }
@@ -197,7 +205,7 @@ async function render(p) {
   if (last && last.by === p.by && p.n <= last.n) return; // ignore stale messages from the same operator
   last = p;
   const mine = ++ticket;
-  await ensureFont(p.theme && p.theme.font);
+  await ensureFont(p.theme && p.theme.font); if (p.cd && p.cd.look && p.cd.look.font) await ensureFont(p.cd.look.font);
   if (mine !== ticket) return; // a newer slide arrived while the font loaded
   // countdown overlay (top-right over looping slides, or large in the middle for a Countdown slide)
   if (p.cd && p.mode === 'slide') { cdTarget = performance.now() + p.cd.remaining; cdInfo = p.cd; } else { cdTarget = null; cdInfo = null; }

@@ -546,3 +546,11 @@ input[type=number]{width:100px}
 .musicdot{border:0;background:none;color:var(--accent);padding:2px 4px;cursor:pointer;display:inline-flex}.musicdot svg{width:14px;height:14px}
 .librow.audiorow{display:flex;align-items:center;gap:8px;cursor:grab}.librow.audiorow .grow{flex:1;min-width:0;display:flex;flex-direction:column}.librow.audiorow .grow b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .librow.audiorow .icon{opacity:1;flex:none}
+
+.cdprev{container-type:size;position:relative;aspect-ratio:16/9;background:#000;border-radius:10px;overflow:hidden;box-shadow:0 0 0 1px var(--line);margin:8px 0}
+.cdp{position:absolute;color:#fff;font-family:system-ui,sans-serif;font-variant-numeric:tabular-nums;text-align:center;line-height:1}
+.cdp .lab{display:block;font-size:.17em;font-weight:600;letter-spacing:.32em;text-transform:uppercase;opacity:.78;margin-bottom:.55em}
+.cdp .dig{display:block;font-weight:200;letter-spacing:-.02em;text-shadow:0 .02em .35em rgba(0,0,0,.45)}
+.cdp.corner{padding:.5em .95em .55em;border-radius:.7em;background:rgba(10,12,18,.5);border:1px solid rgba(255,255,255,.14);box-shadow:0 .4em 1.6em rgba(0,0,0,.35)}
+.cdp.corner .dig{font-weight:300}.cdp.corner .lab{font-size:.3em;margin-bottom:.35em;letter-spacing:.2em}
+.cdp.nopanel{background:none;border-color:transparent;box-shadow:none}

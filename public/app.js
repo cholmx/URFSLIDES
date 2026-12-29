@@ -1,7 +1,7 @@
 import { qrSvg } from '/qr.mjs';
 import { parsePptx } from '/pptx.mjs';
 import { parseSongText } from '/songimport.mjs';
-import { ready, validRect, dimOf, textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
+import { fontCss, ready, validRect, dimOf, textOnly, NO_BACKGROUND, SECTION_KINDS, GROUP_TYPES, KIND_BADGE, kindColor, uid, parseLyrics, sectionsToSlides, textToSlides, flattenService, fitText, fitSlide, backdrop, countdownTarget, fmtCountdown, slideActive, slideWindowLabel, dateKey, splitPassage, formatRef, applyTheme, themeCss, mediaUrl, mediaKey, applyFontCss, PRESET_THEMES, FONTS, THEME_BASE, DEFAULT_THEME, resolveThemeById } from '/lib.mjs';
 
 const CFG = window.WP_SUPABASE || null;
 const backend = CFG && CFG.url ? await (await import('/backend.mjs')).createBackend(CFG) : null; // null = the Node server
@@ -1556,7 +1556,7 @@ function payload() {
     next: nxt ? { text: nxt.slide.text || (nxt.slide.media ? (nxt.slide.media.name || 'Media') : '') } : null,
     music: S.music ? { file: S.music.file, name: S.music.name || '', volume: S.music.volume, fadeIn: S.music.fadeIn, fadeOut: S.music.fadeOut } : null, musicFadeOut: S.lastFadeOut, mix: S.mix,
     alert: S.alert ? { text: S.alert } : null,
-    cd: S.cd ? { remaining: Math.max(0, S.cd.target - Date.now()), style: S.cd.style, label: S.cd.label } : null,
+    cd: S.cd ? { remaining: Math.max(0, S.cd.target - Date.now()), style: S.cd.style, label: S.cd.label, look: S.cd.look || null } : null,
     ref: S.svc && cur ? { serviceId: S.svc.id, groupId: cur.group.id, slideId: cur.slide.id } : null };
 }
 /** A message across the bottom of every screen (and the top of the stage display), e.g. a nursery alert. */
@@ -2188,7 +2188,7 @@ function startAutomation(prevGroupId, groupId) {
   if (g && g.countdown && ['looping', 'announcements', 'countdown'].includes(g.type)) {
     if (!S.cd || S.cd.groupId !== groupId || prevGroupId !== groupId) { // a fresh entry (re)starts it; moving between slides of the same item doesn't
       const t = countdownTarget(g.countdown, Date.now(), S.svc);
-      S.cd = t ? { groupId, target: t, style: g.type === 'countdown' ? 'center' : 'corner', label: g.countdown.label || '', zero: g.countdown.zero } : null;
+      S.cd = t ? { groupId, target: t, style: g.type === 'countdown' ? 'center' : 'corner', label: g.countdown.label || '', zero: g.countdown.zero, look: g.countdown.look || null } : null;
       if (!t) toast(g.countdown.mode === 'service' ? (S.svc && S.svc.time ? 'Countdown not shown — this service’s start time has already passed.' : 'Countdown not shown — set a start time for this service (Services list → Edit).') : 'Countdown not shown — its time has already passed.');
     }
   } else S.cd = null;
@@ -2264,10 +2264,42 @@ async function countdownDialog(g) {
   const sync = () => { rowSvc.style.display = mode.value === 'service' ? '' : 'none'; rowTime.style.display = mode.value === 'time' ? '' : 'none'; rowDur.style.display = mode.value === 'duration' ? '' : 'none'; days.forEach((b) => { b.style.display = weekly.checked ? '' : 'none'; }); date.parentElement.style.display = weekly.checked ? 'none' : ''; };
   mode.onchange = weekly.onchange = sync;
   const body = h('div', { class: 'scrip' }, h('div', { class: 'sub', text: g.type === 'countdown' ? 'Shown large in the middle of every output.' : 'Shown in the top-right corner of every output while this item is live.' }), h('label', { class: 'f' }, 'Type', mode), rowSvc, rowTime, rowDur, h('label', { class: 'f' }, 'Label (optional)', label), h('label', { class: 'f' }, 'At zero', zero));
+  // how it looks
+  const big = g.type === 'countdown';
+  const lk = { pos: '', size: 100, color: '', font: '', weight: '', panel: 'on', ...(c.look || {}) };
+  const POS = big ? [['top', 'Top'], ['mid', 'Middle'], ['bot', 'Bottom']] : [['tr', 'Top right'], ['tl', 'Top left'], ['tc', 'Top middle'], ['br', 'Bottom right'], ['bl', 'Bottom left'], ['bc', 'Bottom middle']];
+  const posSel = h('select', {}, h('option', { value: '', text: big ? 'Middle' : 'Top right', selected: !lk.pos }), ...POS.map(([v, l]) => h('option', { value: v, text: l, selected: lk.pos === v })));
+  const sizeIn = h('input', { type: 'range', min: 50, max: 200, step: 5, value: lk.size });
+  const sizeVal = h('span', { class: 'sub', text: lk.size + '%' });
+  const fontSel = h('select', {}, h('option', { value: '', text: 'Same as the slide', selected: !lk.font }), ...Object.entries(FONTS).map(([k, v]) => h('option', { value: k, text: v.label, selected: lk.font === k })), ...S.fonts.map((f) => h('option', { value: 'gf:' + f.family, text: f.family, selected: lk.font === 'gf:' + f.family })));
+  const weightSel = h('select', {}, [['', 'Default'], ['200', 'Thin'], ['300', 'Light'], ['400', 'Regular'], ['600', 'Bold'], ['800', 'Extra bold']].map(([v, l]) => h('option', { value: v, text: l, selected: String(lk.weight) === v })));
+  const colorSame = h('input', { type: 'checkbox', checked: !lk.color }), colorIn = h('input', { type: 'color', value: lk.color || '#ffffff', style: 'width:64px' });
+  const panelChk = h('input', { type: 'checkbox', checked: lk.panel !== 'off' });
+  const prev = h('div', { class: 'cdprev' }, h('div', { class: 'cdp' }));
+  const look = () => ({ pos: posSel.value, size: Number(sizeIn.value), color: colorSame.checked ? '' : colorIn.value, font: fontSel.value, weight: weightSel.value, panel: panelChk.checked ? 'on' : 'off' });
+  const drawPrev = () => {
+    const l = look(), el = prev.firstChild; sizeVal.textContent = l.size + '%'; colorIn.style.display = colorSame.checked ? 'none' : '';
+    el.className = 'cdp ' + (big ? 'center' : 'corner') + (l.panel === 'off' ? ' nopanel' : '');
+    el.replaceChildren(...(label.value.trim() ? [h('span', { class: 'lab', text: label.value.trim() })] : []), h('span', { class: 'dig', text: '9:41' }));
+    const base = big ? 26 : 5.4; el.style.fontSize = (base * l.size / 100) + 'cqh';
+    el.style.fontFamily = l.font ? fontCss(l.font) : ''; el.style.color = l.color || '#fff'; el.querySelector('.dig').style.fontWeight = l.weight || '';
+    for (const k of ['top', 'bottom', 'left', 'right', 'transform']) el.style[k] = '';
+    const p = l.pos || (big ? 'mid' : 'tr');
+    if (big) { el.style.left = '0'; el.style.right = '0'; if (p === 'top') { el.style.top = '8%'; } else if (p === 'bot') { el.style.bottom = '8%'; } else { el.style.top = '50%'; el.style.transform = 'translateY(-50%)'; } }
+    else { if (p[0] === 't') el.style.top = '3.2%'; else el.style.bottom = '3.2%'; if (p[1] === 'l') el.style.left = '2.6%'; else if (p[1] === 'r') el.style.right = '2.6%'; else { el.style.left = '50%'; el.style.transform = 'translateX(-50%)'; } }
+  };
+  for (const e of [posSel, sizeIn, fontSel, weightSel, colorSame, colorIn, panelChk, label]) { e.addEventListener('input', drawPrev); e.addEventListener('change', drawPrev); }
+  body.append(...[h('hr'), h('b', { text: 'How it looks' }), prev,
+    h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Position', posSel), h('label', { class: 'f' }, h('span', { class: 'row' }, 'Size ', sizeVal), sizeIn)),
+    h('div', { class: 'row2' }, h('label', { class: 'f' }, 'Font', fontSel), h('label', { class: 'f' }, 'Weight', weightSel)),
+    h('div', { class: 'row', style: 'gap:12px;align-items:center' }, h('label', { class: 'chk' }, colorSame, ' Colour: same as the slide'), colorIn),
+    big ? null : h('label', { class: 'chk' }, panelChk, ' Dark panel behind the numbers'),
+    h('button', { type: 'button', class: 'btn small', text: 'Reset the look', onclick: () => { posSel.value = ''; sizeIn.value = 100; fontSel.value = ''; weightSel.value = ''; colorSame.checked = true; panelChk.checked = true; drawPrev(); } })].filter(Boolean));
+  drawPrev();
   sync();
   const r = await modal('Countdown — ' + (g.title || ''), body, [{ label: 'Cancel', value: null }, ...(g.countdown && g.type !== 'countdown' ? [{ label: 'Remove', cls: 'danger', value: 'rm' }] : []), { label: 'Save', cls: 'primary', action: () => { if (mode.value === 'time' && !weekly.checked && !date.value) { toast('Pick a date, or turn on weekly.'); return false; } return true; } }]);
   if (!r) return;
-  if (r === 'rm') delete g.countdown; else g.countdown = { mode: mode.value, time: time.value || '10:00', weekly: weekly.checked, days: c.days, date: date.value, minutes: Number(mins.value) || 0, seconds: Number(secs.value) || 0, label: label.value.trim(), zero: zero.value };
+  if (r === 'rm') delete g.countdown; else g.countdown = { mode: mode.value, time: time.value || '10:00', weekly: weekly.checked, days: c.days, date: date.value, minutes: Number(mins.value) || 0, seconds: Number(secs.value) || 0, label: label.value.trim(), zero: zero.value, look: look() };
   touch(); renderCenter();
   if (S.live.groupId === g.id) { startAutomation(null, g.id); publish(); }
 }
