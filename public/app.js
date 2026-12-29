@@ -1623,6 +1623,8 @@ function refreshLive() {
   badge.className = 'badge' + (S.frozen ? ' frozen' : '');
   if (!m) fitSlide(box, txt, shown, { min: 6, max: 60 });
   scr.dataset.fk = fkey;
+  const bgk = JSON.stringify([scr.style.background, themed && !(cur.slide.media && S.live.mode === 'slide') && lt.type === 'video' ? lt.video : '']); const sameBg = scr.dataset.bgk === bgk; scr.dataset.bgk = bgk;
+  if (ghost && sameBg) { ghost.querySelectorAll('.bgwrap').forEach((e) => e.remove()); ghost.style.background = 'none'; } // same background: it keeps playing, only the words crossfade
   if (ghost) { ghost.removeAttribute('id'); ghost.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); ghost.classList.add('ghost'); ghost.querySelectorAll('.badge').forEach((e) => e.remove()); ghost.style.animationPlayState = 'paused'; scr.append(ghost); // the old picture stays until the new background has loaded, then fades away
     ready(scr).then(() => { ghost.style.animationPlayState = ''; setTimeout(() => ghost.remove(), 380); }); setTimeout(() => ghost.remove(), 2000); }
   document.getElementById('bBlank').classList.toggle('active', S.live.mode === 'blank');
